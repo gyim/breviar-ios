@@ -330,7 +330,7 @@ struct PrayerView : UIViewRepresentable {
                         window.isAlive = true;
                         function setFont(fontName, fontSize, isBold) {
                             document.body.style.fontFamily = fontName;
-                            document.body.style.webkitTextSizeAdjust = fontSize + '%';
+                            document.body.style.fontSize = fontSize + '%';
                             document.styleSheets.item(1).disabled = isBold;
                         }
                         function setupTapGesture() {
