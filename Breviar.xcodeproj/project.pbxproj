@@ -7,6 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A333CB59515C749777297674 /* appearance-colors.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D6961B251D54BEB01AAE896F /* appearance-colors.cpp */; };
+		A52D8BD007EE690955FA1C6E /* bible-links.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8EB7991663C24305FFD38574 /* bible-links.cpp */; };
+		939E2FA98624AE7EB9904ABD /* bible-reference.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 39E4641095DDD40879317487 /* bible-reference.cpp */; };
+		31769434CFEA3C8C768A250D /* html-markup.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2FC290A297D5952963C4550A /* html-markup.cpp */; };
+		67C3E361AD70D254FE4D1DC4 /* prayer-markup.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A622F234AB871C07E788AF87 /* prayer-markup.cpp */; };
+		27196C664D6AEA1AF397A537 /* prayer-renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 85767C13D88F64D13C1A71D2 /* prayer-renderer.cpp */; };
+		92B2054C1E8040CB5045C43B /* static-text.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4922AA7AE893844446AF8501 /* static-text.cpp */; };
+		F6D4695D0C0E8D2224FE75A1 /* template-reader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B898120C9B67C3ACBEEAB2A2 /* template-reader.cpp */; };
+		C62A33548C57261A41DE28D6 /* xml-settings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E6078936B447037CF137733E /* xml-settings.cpp */; };
 		701328362683D76200A991FE /* kalendar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 701328152683D76100A991FE /* kalendar.cpp */; };
 		701328372683D76200A991FE /* myhpage.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7013281F2683D76100A991FE /* myhpage.cpp */; };
 		701328382683D76200A991FE /* cgiutils.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 701328202683D76100A991FE /* cgiutils.cpp */; };
@@ -95,6 +104,24 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D6961B251D54BEB01AAE896F /* appearance-colors.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "appearance-colors.cpp"; path = "breviar-cgi/source/appearance-colors.cpp"; sourceTree = SOURCE_ROOT; };
+		F8BC2540C9859E65C8B5BAF8 /* appearance-colors.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "appearance-colors.h"; path = "breviar-cgi/source/appearance-colors.h"; sourceTree = SOURCE_ROOT; };
+		8EB7991663C24305FFD38574 /* bible-links.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "bible-links.cpp"; path = "breviar-cgi/source/bible-links.cpp"; sourceTree = SOURCE_ROOT; };
+		E905DBE5B8973DC53C875F41 /* bible-links.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "bible-links.h"; path = "breviar-cgi/source/bible-links.h"; sourceTree = SOURCE_ROOT; };
+		39E4641095DDD40879317487 /* bible-reference.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "bible-reference.cpp"; path = "breviar-cgi/source/bible-reference.cpp"; sourceTree = SOURCE_ROOT; };
+		1DD8B769875AB3E2B7170D88 /* bible-reference.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "bible-reference.h"; path = "breviar-cgi/source/bible-reference.h"; sourceTree = SOURCE_ROOT; };
+		2FC290A297D5952963C4550A /* html-markup.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "html-markup.cpp"; path = "breviar-cgi/source/html-markup.cpp"; sourceTree = SOURCE_ROOT; };
+		A922CB940E3BF6C32A0BBBB6 /* html-markup.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "html-markup.h"; path = "breviar-cgi/source/html-markup.h"; sourceTree = SOURCE_ROOT; };
+		A622F234AB871C07E788AF87 /* prayer-markup.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "prayer-markup.cpp"; path = "breviar-cgi/source/prayer-markup.cpp"; sourceTree = SOURCE_ROOT; };
+		838780BE104ED770AE4E1492 /* prayer-markup.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "prayer-markup.h"; path = "breviar-cgi/source/prayer-markup.h"; sourceTree = SOURCE_ROOT; };
+		85767C13D88F64D13C1A71D2 /* prayer-renderer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "prayer-renderer.cpp"; path = "breviar-cgi/source/prayer-renderer.cpp"; sourceTree = SOURCE_ROOT; };
+		74BCED07F976562E5E89F1B3 /* prayer-renderer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "prayer-renderer.h"; path = "breviar-cgi/source/prayer-renderer.h"; sourceTree = SOURCE_ROOT; };
+		4922AA7AE893844446AF8501 /* static-text.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "static-text.cpp"; path = "breviar-cgi/source/static-text.cpp"; sourceTree = SOURCE_ROOT; };
+		334444C1CA4F2D269478C0A1 /* static-text.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "static-text.h"; path = "breviar-cgi/source/static-text.h"; sourceTree = SOURCE_ROOT; };
+		B898120C9B67C3ACBEEAB2A2 /* template-reader.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "template-reader.cpp"; path = "breviar-cgi/source/template-reader.cpp"; sourceTree = SOURCE_ROOT; };
+		B356AD1B6AA20D300CB19530 /* template-reader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "template-reader.h"; path = "breviar-cgi/source/template-reader.h"; sourceTree = SOURCE_ROOT; };
+		E6078936B447037CF137733E /* xml-settings.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = "xml-settings.cpp"; path = "breviar-cgi/source/xml-settings.cpp"; sourceTree = SOURCE_ROOT; };
+		0E0E23B16C0742F8A137E4EC /* xml-settings.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "xml-settings.h"; path = "breviar-cgi/source/xml-settings.h"; sourceTree = SOURCE_ROOT; };
 		701328142683D76100A991FE /* Breviar-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Breviar-Bridging-Header.h"; sourceTree = "<group>"; };
 		701328152683D76100A991FE /* kalendar.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = kalendar.cpp; path = "breviar-cgi/source/kalendar.cpp"; sourceTree = SOURCE_ROOT; };
 		701328162683D76100A991FE /* mysystem.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = mysystem.h; path = "breviar-cgi/source/mysystem.h"; sourceTree = SOURCE_ROOT; };
@@ -255,6 +282,24 @@
 				701328162683D76100A991FE /* mysystem.h */,
 				701328312683D76200A991FE /* utf8-utils.cpp */,
 				7013282A2683D76100A991FE /* utf8-utils.h */,
+				D6961B251D54BEB01AAE896F /* appearance-colors.cpp */,
+				F8BC2540C9859E65C8B5BAF8 /* appearance-colors.h */,
+				8EB7991663C24305FFD38574 /* bible-links.cpp */,
+				E905DBE5B8973DC53C875F41 /* bible-links.h */,
+				39E4641095DDD40879317487 /* bible-reference.cpp */,
+				1DD8B769875AB3E2B7170D88 /* bible-reference.h */,
+				2FC290A297D5952963C4550A /* html-markup.cpp */,
+				A922CB940E3BF6C32A0BBBB6 /* html-markup.h */,
+				A622F234AB871C07E788AF87 /* prayer-markup.cpp */,
+				838780BE104ED770AE4E1492 /* prayer-markup.h */,
+				85767C13D88F64D13C1A71D2 /* prayer-renderer.cpp */,
+				74BCED07F976562E5E89F1B3 /* prayer-renderer.h */,
+				4922AA7AE893844446AF8501 /* static-text.cpp */,
+				334444C1CA4F2D269478C0A1 /* static-text.h */,
+				B898120C9B67C3ACBEEAB2A2 /* template-reader.cpp */,
+				B356AD1B6AA20D300CB19530 /* template-reader.h */,
+				E6078936B447037CF137733E /* xml-settings.cpp */,
+				0E0E23B16C0742F8A137E4EC /* xml-settings.h */,
 			);
 			name = cgi;
 			sourceTree = "<group>";
@@ -582,6 +627,15 @@
 				70A39C7326489344008E0AE1 /* Language.swift in Sources */,
 				70BD424226106A8A00BB386E /* InlinePopoverPresenter.swift in Sources */,
 				701328402683D76200A991FE /* breviar.cpp in Sources */,
+				A333CB59515C749777297674 /* appearance-colors.cpp in Sources */,
+				A52D8BD007EE690955FA1C6E /* bible-links.cpp in Sources */,
+				939E2FA98624AE7EB9904ABD /* bible-reference.cpp in Sources */,
+				31769434CFEA3C8C768A250D /* html-markup.cpp in Sources */,
+				67C3E361AD70D254FE4D1DC4 /* prayer-markup.cpp in Sources */,
+				27196C664D6AEA1AF397A537 /* prayer-renderer.cpp in Sources */,
+				92B2054C1E8040CB5045C43B /* static-text.cpp in Sources */,
+				F6D4695D0C0E8D2224FE75A1 /* template-reader.cpp in Sources */,
+				C62A33548C57261A41DE28D6 /* xml-settings.cpp in Sources */,
 				70BD424B26107D7400BB386E /* TextOptions.swift in Sources */,
 				701328372683D76200A991FE /* myhpage.cpp in Sources */,
 				709E3FAE28398BB800296AE0 /* TTSParser.swift in Sources */,
