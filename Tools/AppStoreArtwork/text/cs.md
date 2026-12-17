@@ -9,7 +9,7 @@ Breviář
 
 ## Podtitul (30)
 
-Denní modlitba církve
+Liturgie hodin v 5 jazycích
 
 ## Propagační text (170)
 
@@ -54,7 +54,7 @@ Kontakt: apple@breviar.sk
 
 ## Klíčová slova (100)
 
-liturgie,hodin,breviarium,katolický,žalmy,nešpory,ranní,chvály,kompletář,latinsky,breviár,zsolozsma
+denní,modlitba,církve,breviarium,katolický,žalmy,nešpory,ranní,chvály,kompletář,latinsky,breviár
 
 ## Novinky (4000)
 
