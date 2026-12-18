@@ -11,6 +11,7 @@ import MediaPlayer
 import WebKit
 
 let playbackControlSize = CGFloat(40.0)
+let minPlaybackSpeed: Float = 0.5
 
 enum PlaybackState {
     case stopped
@@ -36,6 +37,87 @@ struct PlaybackProgress {
     }
 }
 
+struct PlaybackPosition {
+    let section: Int
+    let line: Int
+    let lineOffset: Int
+}
+
+// Makes sure that only one speech synthesizer can speak in the app at a time.
+//
+// Since iOS 27.2 stopSpeaking is processed asynchronously, so stopping a
+// synthesizer does not guarantee that it stays silent: one that is still
+// starting up may begin speaking afterwards. Synthesizers that are no longer
+// used are kept alive and stopped again whenever they produce speech, until
+// they have been silent for a while.
+final class SpeechSynthesizerGuard: NSObject, AVSpeechSynthesizerDelegate {
+    static let shared = SpeechSynthesizerGuard()
+
+    private weak var activeSynthesizer: AVSpeechSynthesizer?
+    private var lastActivity: [AVSpeechSynthesizer: Date] = [:]
+    private var sweepTimer: Timer?
+
+    func makeSynthesizer(delegate: AVSpeechSynthesizerDelegate) -> AVSpeechSynthesizer {
+        if let synthesizer = activeSynthesizer {
+            retire(synthesizer)
+        }
+
+        let synthesizer = AVSpeechSynthesizer()
+        synthesizer.usesApplicationAudioSession = true
+        synthesizer.delegate = delegate
+        activeSynthesizer = synthesizer
+        return synthesizer
+    }
+
+    func retire(_ synthesizer: AVSpeechSynthesizer) {
+        if synthesizer === activeSynthesizer {
+            activeSynthesizer = nil
+        }
+        synthesizer.delegate = self
+        silence(synthesizer)
+
+        if sweepTimer == nil {
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                self?.sweep()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            sweepTimer = timer
+        }
+    }
+
+    private func silence(_ synthesizer: AVSpeechSynthesizer) {
+        synthesizer.stopSpeaking(at: .immediate)
+        lastActivity[synthesizer] = Date()
+    }
+
+    private func sweep() {
+        for (synthesizer, date) in lastActivity {
+            if synthesizer.isSpeaking {
+                silence(synthesizer)
+            } else if date.timeIntervalSinceNow < -10 {
+                lastActivity[synthesizer] = nil
+            }
+        }
+
+        if lastActivity.isEmpty {
+            sweepTimer?.invalidate()
+            sweepTimer = nil
+        }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        silence(synthesizer)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didContinue utterance: AVSpeechUtterance) {
+        silence(synthesizer)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+        silence(synthesizer)
+    }
+}
+
 class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var speechSynthesizer: AVSpeechSynthesizer?
     var ttsParser: TTSParser = TTSParser()
@@ -55,14 +137,25 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     @Published var htmlBody: String = ""
     
     var doc: TTSDocument = TTSDocument(sections: [])
-    var utterances: [AVSpeechUtterance] = []
     var progressForUtterance: [AVSpeechUtterance: PlaybackProgress] = [:]
+    var positionForUtterance: [AVSpeechUtterance: PlaybackPosition] = [:]
+    var lastUtterance: AVSpeechUtterance?
+    var currentPosition: PlaybackPosition?
+    var queuedSpeed: Float = 0
+    var speedChangeWorkItem: DispatchWorkItem?
+    var parseGeneration = 0
     var sectionStartDate: Date?
     
     override init() {
         let storedPlaybackSpeed = UserDefaults.standard.float(forKey: "speechRate")
         if storedPlaybackSpeed > 0 {
-            playbackSpeed = storedPlaybackSpeed
+            playbackSpeed = max(storedPlaybackSpeed, minPlaybackSpeed)
+        }
+    }
+
+    deinit {
+        if let synthesizer = speechSynthesizer {
+            SpeechSynthesizerGuard.shared.retire(synthesizer)
         }
     }
     
@@ -110,6 +203,15 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
                 nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = NSNumber(value: playbackSpeed)
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
             }
+
+            speedChangeWorkItem?.cancel()
+            let workItem = DispatchWorkItem { [weak self] in
+                if self?.playbackState == .playing {
+                    self?.restartIfSpeedChanged()
+                }
+            }
+            speedChangeWorkItem = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
         }
     }
     
@@ -205,17 +307,18 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     private func endSession() {
         self.doc = TTSDocument(sections: [])
         self.playbackProgress = nil
+        parseGeneration += 1
+        speedChangeWorkItem?.cancel()
+
+        // Stop playback
+        if let synthesizer = speechSynthesizer {
+            SpeechSynthesizerGuard.shared.retire(synthesizer)
+        }
+        speechSynthesizer = nil
         
         if playbackState == .stopped {
             return
         }
-        
-        // Stop playback
-        speechSynthesizer?.delegate = nil
-        if speechSynthesizer?.isSpeaking == true {
-            speechSynthesizer?.stopSpeaking(at: .immediate)
-        }
-        speechSynthesizer = nil
         
         // Clean up now playing info first
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -283,10 +386,16 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             if self.doc.sections.count > 0 {
                 startSpeech()
             } else {
-                self.ttsParser.parseHTML(self.htmlBody) { doc, error in
+                parseGeneration += 1
+                let generation = parseGeneration
+                self.ttsParser.parseHTML(self.htmlBody) { [weak self] doc, error in
+                    guard let self = self, generation == self.parseGeneration else {
+                        return
+                    }
                     if let doc = doc {
                         self.doc = doc
-                        if self.doc.sections.count > 0 {
+                        // Paused playback starts speaking when it is resumed
+                        if self.doc.sections.count > 0 && self.playbackState == .playing && self.speechSynthesizer == nil {
                             self.startSpeech()
                         }
                     } else {
@@ -297,7 +406,13 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         case .playing:
             break
         case .paused:
-            speechSynthesizer?.continueSpeaking()
+            if speechSynthesizer == nil {
+                if self.doc.sections.count > 0 {
+                    startSpeech()
+                }
+            } else if !restartIfSpeedChanged() {
+                speechSynthesizer?.continueSpeaking()
+            }
         }
     }
     
@@ -348,21 +463,26 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     // is discarded and its late callbacks are ignored.
     private func replaceSynthesizer() {
         if let oldSynthesizer = speechSynthesizer {
-            oldSynthesizer.delegate = nil
-            oldSynthesizer.stopSpeaking(at: .immediate)
+            SpeechSynthesizerGuard.shared.retire(oldSynthesizer)
         }
 
-        let synthesizer = AVSpeechSynthesizer()
-        synthesizer.usesApplicationAudioSession = true
-        synthesizer.delegate = self
-        speechSynthesizer = synthesizer
+        speechSynthesizer = SpeechSynthesizerGuard.shared.makeSynthesizer(delegate: self)
         progressForUtterance = [:]
+        positionForUtterance = [:]
+    }
+
+    // The rate of an utterance cannot be changed once it is queued, so a speed
+    // change restarts speech from the current word.
+    @discardableResult
+    private func restartIfSpeedChanged() -> Bool {
+        guard speechSynthesizer != nil, queuedSpeed != playbackSpeed, let position = currentPosition else {
+            return false
+        }
+        speak(from: position)
+        return true
     }
 
     private func startSection(_ sectionIndex: Int) {
-        let voice = AVSpeechSynthesisVoice(language: self.language)
-        replaceSynthesizer()
-        
         // Update now playing info to show current section
         if var nowPlayingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo {
             nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = NSNumber(value: playbackSpeed)
@@ -377,38 +497,52 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
         }
         
+        speak(from: PlaybackPosition(section: sectionIndex, line: 0, lineOffset: 0))
+        self.sectionStartDate = Date()
+    }
+
+    private func speak(from start: PlaybackPosition) {
+        let voice = AVSpeechSynthesisVoice(language: self.language)
+        replaceSynthesizer()
+        queuedSpeed = playbackSpeed
+        currentPosition = start
+        lastUtterance = nil
+
         var sectionOffset = 0
-        var lineNum = 0
         let totalChars = self.doc.numChars()
-        var utterances: [AVSpeechUtterance] = []
         for i in 0..<self.doc.sections.count {
             let section = self.doc.sections[i]
             
-            if i >= sectionIndex {
+            if i >= start.section {
                 var sectionChars = 0
                 
-                for line in section.lines {
-                    let utterance = AVSpeechUtterance(string: line.text)
-                    utterance.voice = voice
-                    utterance.rate = playbackSpeed * AVSpeechUtteranceDefaultSpeechRate
-                    let progress = PlaybackProgress(section: i, sectionOffset: sectionOffset, sectionChars: sectionChars, docOffset: sectionOffset + sectionChars, docChars: totalChars)
-                    if lineNum == 0 {
-                        self.playbackProgress = progress
+                for (j, line) in section.lines.enumerated() {
+                    if i > start.section || j >= start.line {
+                        let lineText = line.text as NSString
+                        var lineOffset = 0
+                        if i == start.section && j == start.line && start.lineOffset < lineText.length {
+                            lineOffset = start.lineOffset
+                        }
+
+                        let utterance = AVSpeechUtterance(string: lineText.substring(from: lineOffset))
+                        utterance.voice = voice
+                        utterance.rate = playbackSpeed * AVSpeechUtteranceDefaultSpeechRate
+                        let progress = PlaybackProgress(section: i, sectionOffset: sectionOffset, sectionChars: sectionChars + lineOffset, docOffset: sectionOffset + sectionChars + lineOffset, docChars: totalChars)
+                        if lastUtterance == nil {
+                            self.playbackProgress = progress
+                        }
+
+                        self.progressForUtterance[utterance] = progress
+                        self.positionForUtterance[utterance] = PlaybackPosition(section: i, line: j, lineOffset: lineOffset)
+                        self.speechSynthesizer?.speak(utterance)
+                        lastUtterance = utterance
                     }
-                    
-                    utterances.append(utterance)
-                    self.progressForUtterance[utterance] = progress
-                    self.speechSynthesizer?.speak(utterance)
                     sectionChars += line.text.count
-                    lineNum += 1
                 }
             }
             
             sectionOffset += section.numChars()
         }
-        
-        self.sectionStartDate = Date()
-        self.utterances = utterances.reversed()
     }
     
     func prevSection() {
@@ -485,6 +619,13 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
         guard synthesizer === speechSynthesizer else { return }
+        // Pausing a synthesizer that is still starting up has no effect
+        if playbackState == .paused {
+            synthesizer.pauseSpeaking(at: .immediate)
+        }
+        if let position = self.positionForUtterance[utterance] {
+            self.currentPosition = PlaybackPosition(section: position.section, line: position.line, lineOffset: position.lineOffset + characterRange.lowerBound)
+        }
         if let playbackProgress = self.playbackProgress, let newProgress = self.progressForUtterance[utterance] {
             self.playbackProgress = PlaybackProgress(
                 section: newProgress.section,
@@ -502,9 +643,7 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         guard synthesizer === speechSynthesizer else { return }
-        if let nextUtterance = utterances.popLast() {
-            nextUtterance.rate = playbackSpeed * AVSpeechUtteranceDefaultSpeechRate
-        } else {
+        if utterance === lastUtterance {
             self.playbackState = .stopped
         }
     }
@@ -649,7 +788,7 @@ struct PlaybackSpeedView : View {
     @Binding var playbackSpeed: Float
 
     var body: some View {
-        let minValue = AVSpeechUtteranceMinimumSpeechRate / AVSpeechUtteranceDefaultSpeechRate
+        let minValue = minPlaybackSpeed
         let maxValue = AVSpeechUtteranceMaximumSpeechRate / AVSpeechUtteranceDefaultSpeechRate
         
         HStack {
