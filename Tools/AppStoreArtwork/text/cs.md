@@ -58,9 +58,8 @@ denní,modlitba,církve,breviarium,katolický,žalmy,nešpory,ranní,chvály,kom
 
 ## Novinky (4000)
 
-• Widgety: slavení a liturgické barvy dnešního dne a následujících dnů na ploše a na zamčené obrazovce
-• Biblické odkazy v textech otevřou úryvek přímo v aplikaci na bible.com; zapnout lze v Nastavení › Biblické odkazy
-• Nová ikona aplikace a navigační panel pro iOS 26
-• Hlasové čtení hraje i se zamčenou obrazovkou a funguje s autorádiem
-• Obrazovka s modlitbou se už během čtení nezamkne
-• Nově přidané vlastní kalendáře
+• Sdílení modliteb QR kódem nebo odkazem: příjemce otevře stejnou modlitbu se stejným datem, kalendářem a nastavením, v aplikaci na iPhonu nebo Androidu, případně ve webovém prohlížeči
+• Sdílená modlitba se otevře s dočasným nastavením: v nabídce můžete obnovit své nastavení nebo ponechat sdílené. Chcete-li převzít i vzhled odesílatele, zapněte Nastavení › Nastavení obrazovky modlitby › Použít také vzhled sdílených modliteb
+• Čtení textu: tlačítka vpřed a zpět opět fungují i v iOS 27.2 a novějším a změna rychlosti se projeví okamžitě
+• V iOS 27.3 se nadpisy a podnadpisy žalmů opět zobrazují ve zvolené velikosti písma
+• Opravy liturgických textů

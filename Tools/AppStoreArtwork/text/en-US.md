@@ -61,9 +61,8 @@ breviár,breviář,zsolozsma,tíðabænabók,breviarium,slovak,czech,hungarian,i
 
 ## What's New (4000)
 
-• Widgets: see the celebrations and liturgical colours of today and the coming days on your Home Screen and Lock Screen
-• Bible references in the texts open the passage right in the app, on the Bible website of your language or on bible.com; choose under Settings › Bible references
-• New app icon and navigation bar for iOS 26
-• Text-to-speech keeps playing with the screen locked and works with car audio systems
-• The prayer screen no longer locks the screen while you read
-• Newly added proper calendars
+• Share prayers with a QR code or a link: the recipient opens the same prayer with the same date, calendar and settings, in the app on iPhone or Android, or in a web browser
+• Shared prayers open with temporary settings: restore your own settings or keep the shared ones from the menu. To take over the sender's appearance as well, turn on Settings › Prayer screen settings › Apply appearance from shared prayers
+• Text-to-speech: the forward and back buttons work again on iOS 27.2 and later, and speed changes take effect right away
+• Headings and psalm subtitles follow the chosen text size again on iOS 27.3
+• Corrections of the liturgical texts

@@ -58,9 +58,8 @@ breviárium,zsolozsmáskönyv,imádság,katolikus,zsoltárok,reggeli,dicséret,v
 
 ## Újdonságok (4000)
 
-• Widgetek: a mai és a következő napok ünnepei és liturgikus színei a kezdőképernyőn és a lezárt képernyőn
-• A bibliai hivatkozások megnyitják a szentírási részt az alkalmazásban, a szentiras.eu oldalon vagy a bible.com-on; a Beállítások › Bibliai hivatkozások alatt választható
-• Új alkalmazásikon és navigációs sáv iOS 26-ra
-• A felolvasás lezárt képernyővel is folytatódik, és működik az autós hangrendszerekkel
-• Az imaóra képernyője olvasás közben már nem zárolja a kijelzőt
-• Újonnan hozzáadott saját naptárak
+• Imák megosztása QR-kóddal vagy hivatkozással: a címzett ugyanazt az imát nyitja meg ugyanazzal a dátummal, naptárral és beállításokkal, az alkalmazásban iPhone-on vagy Androidon, illetve böngészőben
+• A megosztott imák ideiglenes beállításokkal nyílnak meg: a menüben visszaállíthatja saját beállításait, vagy megtarthatja a megosztottakat. Ha a küldő megjelenését is át szeretné venni, kapcsolja be a Beállítások › Ima képernyő beállításai › A megosztott imák megjelenésének átvétele lehetőséget
+• Szöveg felolvasása: az előre- és visszaléptető gombok iOS 27.2-től ismét működnek, a sebesség módosítása pedig azonnal érvénybe lép
+• iOS 27.3-on a címek és a zsoltárok alcímei ismét a beállított betűméretben jelennek meg
+• Javítások a liturgikus szövegekben

@@ -58,9 +58,8 @@ breviarium,modlitba,katolícky,žalmy,vešpery,ranné,chvály,kompletórium,lati
 
 ## Novinky (4000)
 
-• Widgety: slávenia a liturgické farby dnešného dňa a nasledujúcich dní na ploche a na uzamknutej obrazovke
-• Biblické odkazy v textoch otvoria úryvok priamo v aplikácii, na stránke dkc.kbs.sk alebo na bible.com; vyberte v Nastavenia › Biblické odkazy
-• Nová ikona aplikácie a navigačný panel pre iOS 26
-• Hlasové čítanie hrá aj so zamknutou obrazovkou a funguje s autorádiom
-• Obrazovka s modlitbou sa už počas čítania neuzamkne
-• Novo pridané vlastné kalendáre
+• Zdieľanie modlitieb QR kódom alebo odkazom: príjemca otvorí tú istú modlitbu s rovnakým dátumom, kalendárom a nastaveniami, v aplikácii na iPhone alebo Androide, prípadne vo webovom prehliadači
+• Zdieľaná modlitba sa otvorí s dočasnými nastaveniami: v menu môžete obnoviť svoje nastavenia alebo ponechať zdieľané. Ak chcete prevziať aj vzhľad odosielateľa, zapnite Nastavenia › Nastavenia obrazovky modlitby › Použiť aj vzhľad zo zdieľaných modlitieb
+• Čítanie textu: tlačidlá vpred a vzad opäť fungujú aj v iOS 27.2 a novšom a zmena rýchlosti sa prejaví okamžite
+• V iOS 27.3 sa nadpisy a podnadpisy žalmov opäť zobrazujú vo zvolenej veľkosti písma
+• Opravy liturgických textov
