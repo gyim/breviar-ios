@@ -211,6 +211,7 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         }
         
         // Stop playback
+        speechSynthesizer?.delegate = nil
         if speechSynthesizer?.isSpeaking == true {
             speechSynthesizer?.stopSpeaking(at: .immediate)
         }
@@ -301,10 +302,6 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
     
     private func startSpeech() {
-        self.speechSynthesizer = AVSpeechSynthesizer()
-        self.speechSynthesizer?.usesApplicationAudioSession = true
-        self.speechSynthesizer?.delegate = self
-        
         // Set up now playing info with more details for CarPlay/AirPlay
         var nowPlayingInfo: [String: Any] = [
             MPMediaItemPropertyTitle: title,
@@ -346,9 +343,25 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         }
     }
     
+    // Since iOS 27.2, stopSpeaking reports every flushed utterance through
+    // didFinish as well as didCancel, so a synthesizer that has been stopped
+    // is discarded and its late callbacks are ignored.
+    private func replaceSynthesizer() {
+        if let oldSynthesizer = speechSynthesizer {
+            oldSynthesizer.delegate = nil
+            oldSynthesizer.stopSpeaking(at: .immediate)
+        }
+
+        let synthesizer = AVSpeechSynthesizer()
+        synthesizer.usesApplicationAudioSession = true
+        synthesizer.delegate = self
+        speechSynthesizer = synthesizer
+        progressForUtterance = [:]
+    }
+
     private func startSection(_ sectionIndex: Int) {
         let voice = AVSpeechSynthesisVoice(language: self.language)
-        self.speechSynthesizer?.stopSpeaking(at: AVSpeechBoundary.immediate)
+        replaceSynthesizer()
         
         // Update now playing info to show current section
         if var nowPlayingInfo = MPNowPlayingInfoCenter.default().nowPlayingInfo {
@@ -406,6 +419,7 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
             } else {
                 self.startSection(playbackProgress.section)
             }
+            resumeIfPaused()
         }
     }
     
@@ -413,9 +427,17 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
         if let playbackProgress = self.playbackProgress {
             if playbackProgress.section < self.doc.sections.count - 1 {
                 self.startSection(playbackProgress.section + 1)
+                resumeIfPaused()
             } else {
                 self.playbackState = .stopped
             }
+        }
+    }
+
+    // The new synthesizer starts speaking right away, so the state has to follow it
+    private func resumeIfPaused() {
+        if playbackState == .paused {
+            playbackState = .playing
         }
     }
 
@@ -462,6 +484,7 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance) {
+        guard synthesizer === speechSynthesizer else { return }
         if let playbackProgress = self.playbackProgress, let newProgress = self.progressForUtterance[utterance] {
             self.playbackProgress = PlaybackProgress(
                 section: newProgress.section,
@@ -478,6 +501,7 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     }
     
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        guard synthesizer === speechSynthesizer else { return }
         if let nextUtterance = utterances.popLast() {
             nextUtterance.rate = playbackSpeed * AVSpeechUtteranceDefaultSpeechRate
         } else {
