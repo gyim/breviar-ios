@@ -3,7 +3,9 @@
 The prayer reader's QR button creates a black-on-white QR code on-device using
 Core Image, with a four-module quiet zone and no interpolation. The same sheet
 provides Copy link and the native iOS share menu, anchored to the tapped button
-on iPad. No camera permission, QR service or URL shortener is needed. Scanning
+on iPad. The URL itself is not displayed. The sheet follows the app's color
+scheme; it must not use `.preferredColorScheme`, which leaks into the window
+after dismissal and would switch the reader (and Automatic sharing) to light. No camera permission, QR service or URL shortener is needed. Scanning
 is done by the system Camera (or another scanner), which opens the HTTPS link.
 
 ## Link and renderer contract
@@ -14,9 +16,17 @@ links. Credentials, ports, unsupported query types, invalid accepted values and
 queries of 2000 bytes or more are rejected. Only parameters the recipient uses
 are checked for duplicate/invalid values. Generated links always include prayer
 selection, language, calendar, Commons and all reader options, including fonts,
-font size/weight, day/night mode, both palettes, margins and line spacing. There
-is no format marker yet. Native device preferences, UI language, network policy
-and pinch zoom are never shared.
+font size/weight, day/night mode, both palettes, margins and line spacing.
+Like Android and the web, links put `qt, d, m, r, p, j, k` first, the remaining
+parameters alphabetically, and end with the format marker `sh=1`
+(`SharedPrayerLink.sharingURL`). The marker is metadata: incoming links are
+accepted with or without it. Native device preferences, UI language, network
+policy and pinch zoom are never shared.
+
+The whole website runs on `l.cgi`, so the association file (below) claims only
+links carrying `sh`; ordinary website links stay in the browser. A breviar.sk
+link that still reaches the app but is not a readable prayer page opens in the
+in-app browser (`incomingWebLink`) instead of showing an error.
 
 **Settings → Prayer screen settings → Apply appearance from shared prayers** is
 off by default. With it off, incoming links import only content options. With it
@@ -28,7 +38,16 @@ The preference is captured when opening each link; changing it does not alter
 the current reader, its reloads/TTS, or the scope of Restore.
 
 The native font, scale, bold setting and actual light/dark appearance are
-included when sharing, even if changed since the last render. iOS font scale
+included when sharing, even if changed since the last render. Automatic shares
+the theme currently displayed (Android has only explicit day/night). Fonts are
+sent as CSS family names (`FontName.portableFamily`, e.g. `Times New Roman`), not
+iOS PostScript names, because the web CGI writes `f` verbatim into
+`font-family` and Android matches installed family names; `f` cannot carry a
+fallback list (no commas allowed). Helvetica Light has no portable family and
+keeps its PostScript name, which only Apple browsers resolve. Incoming family
+names map back to the native font list. `ff` is an absolute CSS point size on
+every platform (iOS 100 % = 16 pt, the breviar.css body size; Android's default
+is 12 pt); imported sizes are clamped to the native slider range. iOS font scale
 maps to CGI point size using the 16 pt body size from `breviar.css`; outgoing
 point sizes round to whole points, as required by the CGI format. Local font
 resolution accepts the existing native choices, installed fonts/families and
@@ -106,7 +125,7 @@ valid HTTPS, no authentication and **no redirects**:
   "applinks": {
     "details": [{
       "appIDs": ["REPLACE_WITH_ACTUAL_APPLICATION_IDENTIFIER"],
-      "components": [{"/": "/cgi-bin/l.cgi"}]
+      "components": [{"/": "/cgi-bin/l.cgi", "?": {"sh": "?*"}}]
     }]
   }
 }
@@ -116,6 +135,12 @@ Obtain the identifier from the signed app's `application-identifier` entitlement
 (`codesign -d --entitlements :- /path/to/Breviar.app`). It is the actual App ID
 prefix plus bundle ID, not an assumed Team ID; include every distributed app
 variant that should accept the links. Merge with any existing association file.
+Devices read the file through Apple's CDN, not from the site. Check
+`curl -sD- https://app-site-association.cdn-apple.com/a/v1/breviar.sk`: it must
+return the JSON. An `Apple-Failure-Reason` header such as `SWCERR00101 Bad HTTP
+Response: 403 Forbidden` means the site's firewall/bot protection (Cloudflare)
+blocks Apple's crawler even though browsers and curl get HTTP 200; links then
+open in Safari. Exempt `/.well-known/apple-app-site-association` from it.
 Install a newly provisioned build, then tap a link in Notes/Messages or scan a QR;
 typing a URL into Safari's address bar is not a Universal Links test. Apple's
 association CDN may cache changes.

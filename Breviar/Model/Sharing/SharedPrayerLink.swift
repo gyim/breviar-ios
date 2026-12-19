@@ -11,6 +11,8 @@ struct SharedPrayerLink: Equatable, Identifiable {
         "of0v", "of0r", "of0cit", "of0zjvne", "of0nanne", "of0tkne", "of0ff", "of0zft", "of0bc",
         "of0ic", "of0pe", "of0u2rc", "of02rcinv", "of0uac", "of2pv", "of2tw", "of2rm", "of2a"
     ]
+    /// The `sh` sharing format version; metadata only, never a setting.
+    static let linkVersion = "1"
     static let appearanceKeys: Set<String> = [
         "c", "ct0", "cr0", "c0", "ct1", "cr1", "c1", "f", "s", "ff", "mm", "lh", "v"
     ]
@@ -23,6 +25,21 @@ struct SharedPrayerLink: Equatable, Identifiable {
         components.host = Self.host
         components.path = Self.path
         components.queryItems = parameters.keys.sorted().map { URLQueryItem(name: $0, value: parameters[$0]) }
+        return components.url!
+    }
+
+    /// The public link, as Android and the web emit it: leading selection parameters, the rest
+    /// sorted, plus the format marker. The website's association file only claims links with `sh`.
+    var sharingURL: URL {
+        let leading = ["qt", "d", "m", "r", "p", "j", "k"]
+        var rest = parameters.filter { !leading.contains($0.key) }
+        rest["sh"] = Self.linkVersion
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = Self.host
+        components.path = Self.path
+        components.queryItems = leading.compactMap { key in parameters[key].map { URLQueryItem(name: key, value: $0) } }
+            + rest.keys.sorted().map { URLQueryItem(name: $0, value: rest[$0]) }
         return components.url!
     }
 

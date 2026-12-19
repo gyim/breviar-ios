@@ -12,6 +12,11 @@ struct SharingAlert: ViewModifier {
         )) {
             Button(S.close.S, role: .cancel) { model.sharingError = nil }
         } message: { Text(model.sharingError ?? "") }
+        // A separate view, so the sheet does not conflict with other presentations on iOS 15.
+        .background(Color.clear.sheet(item: Binding(
+            get: { model.presentedSheet == presenter ? model.incomingWebLink : nil },
+            set: { model.incomingWebLink = $0 }
+        )) { link in SafariView(url: link.url).ignoresSafeArea() })
     }
 }
 
@@ -30,7 +35,6 @@ struct PrayerShareSheet: View {
                         Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
                             .frame(maxWidth: 520).accessibilityLabel(S.sharePrayer.S)
                     } else { Text(S.sharePrayerUnavailable.S) }
-                    Text(url.absoluteString).font(.caption).textSelection(.enabled)
                     NativePrayerShareButton(url: url).frame(height: 44)
                     Button(copied ? S.linkCopied.S : S.copyPrayerLink.S) {
                         UIPasteboard.general.url = url
@@ -42,7 +46,6 @@ struct PrayerShareSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(S.close.S) { dismiss() } } }
         }
         .navigationViewStyle(StackNavigationViewStyle())
-        .preferredColorScheme(.light)
         .onAppear { image = Self.qrCode(url) }
     }
 

@@ -320,7 +320,7 @@ class TextOptions: ObservableObject {
     }
 
     func rendererOptions(_ local: [String: String]) -> [String: String] {
-        ReaderAppearance.options(local: local, extra: extraParameters, font: fontName.systemName,
+        ReaderAppearance.options(local: local, extra: extraParameters, font: fontName.portableFamily,
                                  scale: fontSize, bold: isBold, dark: isDark)
     }
 
@@ -364,10 +364,15 @@ class TextOptions: ObservableObject {
 struct FontName : Identifiable {
     var name: String
     var systemName: String
+    /// Only needed when the display name is not the CSS family that browsers and Android know.
+    var cssFamily: String? = nil
     
     var id : String {
         return name
     }
+
+    /// Shared links carry a CSS family name, not an iOS PostScript name.
+    var portableFamily: String { cssFamily ?? name }
 
     static func resolve(_ family: String) -> FontName? {
         if family.isEmpty { return fontNames[0] }
@@ -377,6 +382,10 @@ struct FontName : Identifiable {
         }
         if let known = fontNames.first(where: {
             $0.systemName.caseInsensitiveCompare(family) == .orderedSame || $0.name.caseInsensitiveCompare(family) == .orderedSame
+                || $0.portableFamily.caseInsensitiveCompare(family) == .orderedSame
+        }) { return known }
+        if let known = fontNames.first(where: {
+            UIFont(name: $0.systemName, size: 16)?.familyName.caseInsensitiveCompare(family) == .orderedSame
         }) { return known }
         if let font = UIFont(name: family, size: 16) {
             return FontName(name: font.familyName, systemName: font.fontName)
@@ -392,8 +401,9 @@ struct FontName : Identifiable {
 let fontNames = [
     FontName(name: "Georgia", systemName: "Georgia"),
     FontName(name: "Helvetica", systemName: "HelveticaNeue"),
-    FontName(name: "Helvetica Light", systemName: "HelveticaNeue-Light"),
-    FontName(name: "Times", systemName: "TimesNewRomanPSMT"),
+    // No portable family for the light weight; Apple browsers still resolve the PostScript name.
+    FontName(name: "Helvetica Light", systemName: "HelveticaNeue-Light", cssFamily: "HelveticaNeue-Light"),
+    FontName(name: "Times", systemName: "TimesNewRomanPSMT", cssFamily: "Times New Roman"),
     FontName(name: "Baskerville", systemName: "Baskerville"),
     FontName(name: "Didot", systemName: "Didot"),
     FontName(name: "Gill Sans", systemName: "GillSans"),

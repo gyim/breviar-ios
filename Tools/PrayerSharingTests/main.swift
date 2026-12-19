@@ -117,6 +117,11 @@ expect(nativeDisplay["d"] == "13" && nativeDisplay["p"] == "mv", "Native appeara
 expect(ReaderAppearance.scale(in: ["ff": "18"]) == 112.5, "CGI points map to native scaling")
 expect(ReaderAppearance.scale(in: ["s": "7"]) == 112.5, "CGI named sizes map to native scaling")
 expect(ReaderAppearance.scale(in: [:]) == nil, "Missing size does not reset native settings")
+expect(ReaderAppearance.scale(in: ["ff": "4"]) == 60 && ReaderAppearance.scale(in: ["ff": "200"]) == 250, "Imported sizes stay within the native slider range")
+let shared = SharedPrayerLink(query: "s=&qt=pdt&c=1&p=mv&r=2026&m=12&d=19&k=&j=sk&f=Times%20New%20Roman", appearance: true)!
+expect(shared.sharingURL.absoluteString == "https://breviar.sk/cgi-bin/l.cgi?qt=pdt&d=19&m=12&r=2026&p=mv&j=sk&k=&c=1&f=Times%20New%20Roman&s=&sh=1", "Outgoing links use the Android/web order and the format marker")
+expect(SharedPrayerLink(url: shared.sharingURL, appearance: true) == shared, "The format marker is metadata, not a setting")
+expect(ReaderAppearance.scale(in: ["ff": "12"]) == 75, "Android's default point size keeps its CSS size")
 let css = ReaderAppearance.css(full.parameters)
 expect(css.contains("--prayer-rubric: #abc;") && css.contains("--prayer-rubric: #ffffcc;"), "Render both custom palettes")
 expect(css.contains("prefers-color-scheme: dark") && css.contains("margin-left: 15px") && css.contains("line-height: 140%"), "Palettes follow native scheme; spacing is applied")

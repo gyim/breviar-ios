@@ -23,7 +23,14 @@ enum ReaderAppearance {
         return result
     }
 
+    /// The range of the native size slider.
+    static let scaleRange = 60.0...250.0
+
     static func scale(in parameters: [String: String]) -> Double? {
+        pointScale(in: parameters).map { min(scaleRange.upperBound, max(scaleRange.lowerBound, $0)) }
+    }
+
+    private static func pointScale(in parameters: [String: String]) -> Double? {
         if let value = parameters["ff"], let size = Double(value), size > 0 {
             return size / defaultPointSize * 100
         }

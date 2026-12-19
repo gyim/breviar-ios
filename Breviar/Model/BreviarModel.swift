@@ -44,6 +44,8 @@ class BreviarModel : NSObject, ObservableObject {
     @Published var sharedResolvedLink: SharedPrayerLink? = nil
     @Published var sharedSessionActive = false
     @Published var sharingError: String? = nil
+    /// Website pages that are not prayers open in the in-app browser instead of an error.
+    @Published var incomingWebLink: IdentifiableURL? = nil
     private let sharedSession = SharedPrayerSession()
     private var sharedLoadID = 0
     private var keepSharedChanges = false
@@ -111,6 +113,24 @@ class BreviarModel : NSObject, ObservableObject {
         }
     }
     
+    func receiveSharedPrayer(_ url: URL) {
+        guard SharedPrayerLink(url: url) != nil else {
+            if url.host?.lowercased() == SharedPrayerLink.host {
+                NotificationCenter.default.post(name: SharedPrayerSession.willOpen, object: nil)
+                incomingWebLink = IdentifiableURL(url: url)
+            } else {
+                sharingError = S.sharedLinkInvalid.S
+            }
+            return
+        }
+        let appearance = UserDefaults.standard.bool(forKey: SharedPrayerSession.appearancePreference)
+        if let link = SharedPrayerLink(url: url, appearance: appearance) {
+            openSharedPrayer(link, appearance: appearance)
+        } else {
+            sharingError = S.sharedLinkInvalid.S
+        }
+    }
+
     // Content stays in the separate reader. Appearance follows native text controls, with a durable backup.
     func openSharedPrayer(_ link: SharedPrayerLink, appearance: Bool = false) {
         sharingError = nil
@@ -244,7 +264,7 @@ class BreviarModel : NSObject, ObservableObject {
     func linkToShare(in html: String) -> URL? {
         guard let rendered = SharedPrayerLink.rendered(in: html) else { return nil }
         let displayed = SharedPrayerLink(validated: textOptions.rendererOptions(rendered.parameters))
-        return SharedPrayerLink(url: displayed.url, appearance: true)?.url
+        return SharedPrayerLink(url: displayed.url, appearance: true)?.sharingURL
     }
 
     func didDismissSheet() {
