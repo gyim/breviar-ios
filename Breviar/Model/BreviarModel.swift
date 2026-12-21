@@ -33,22 +33,13 @@ class BreviarModel : NSObject, ObservableObject {
     @Published var dataSourceOptions: DataSourceOptions?
     @Published var dataSourceOptionsNeeded: Bool {
         didSet {
-            if presentedSheet == .sharedPrayer { return }
+            // Setup waits until the user returns from the shared prayer.
+            if sharing.isShown { return }
             presentedSheet = dataSourceOptionsNeeded ? .setup : nil
         }
     }
     @Published var presentedSheet: AppSheet? = nil
-    @Published var sharedPrayerLink: SharedPrayerLink? = nil
-    @Published var sharedPrayerText: LoadingState<String> = .idle
-    @Published var sharedTTSPrayerText: LoadingState<String> = .idle
-    @Published var sharedResolvedLink: SharedPrayerLink? = nil
-    @Published var sharedSessionActive = false
-    @Published var sharingError: String? = nil
-    /// Website pages that are not prayers open in the in-app browser instead of an error.
-    @Published var incomingWebLink: IdentifiableURL? = nil
-    private let sharedSession = SharedPrayerSession()
-    private var sharedLoadID = 0
-    private var keepSharedChanges = false
+    let sharing: SharedPrayerModel
     @Published var dataSourceOptionsWizardStage: DataSourceWizardState = .chooseLanguage
     @Published var dataSourceOptionsWizardContext: DataSourceWizardContext = .initialSetup
     
@@ -72,7 +63,6 @@ class BreviarModel : NSObject, ObservableObject {
     @Published var pendingNavigation: NavigationTarget? = nil
 
     @Published var externalLink: IdentifiableURL? = nil
-    @Published var sharedExternalLink: IdentifiableURL? = nil
     
     // Generation counters: a load started later always wins, even if an earlier one
     // (e.g. a slow remote attempt) delivers its result afterwards.
@@ -91,19 +81,17 @@ class BreviarModel : NSObject, ObservableObject {
         self.dataSource = dataSource
         self.day = Day(fromDate: now)
         self.month = Month(fromDate: now)
-        self.textOptions = TextOptions()
+        self.textOptions = TextOptions.personal()
         self.prayerScreenSettings = PrayerScreenSettings()
+        self.sharing = SharedPrayerModel(dataSource: dataSource)
         
         let dataSourceOptions = DataSourceOptions.savedOptions
         self.dataSourceOptions = dataSourceOptions
         self.dataSourceOptionsNeeded = dataSourceOptions == nil
         
         super.init()
-        if let link = sharedSession.link {
-            sharedPrayerLink = link
-            sharedSessionActive = true
-            presentedSheet = .sharedPrayer
-        } else if dataSourceOptionsNeeded {
+        sharing.start(host: self)
+        if dataSourceOptionsNeeded {
             presentedSheet = .setup
         }
         
@@ -113,173 +101,8 @@ class BreviarModel : NSObject, ObservableObject {
         }
     }
     
-    func receiveSharedPrayer(_ url: URL) {
-        guard SharedPrayerLink(url: url) != nil else {
-            if url.host?.lowercased() == SharedPrayerLink.host {
-                NotificationCenter.default.post(name: SharedPrayerSession.willOpen, object: nil)
-                incomingWebLink = IdentifiableURL(url: url)
-            } else {
-                sharingError = S.sharedLinkInvalid.S
-            }
-            return
-        }
-        let appearance = UserDefaults.standard.bool(forKey: SharedPrayerSession.appearancePreference)
-        if let link = SharedPrayerLink(url: url, appearance: appearance) {
-            openSharedPrayer(link, appearance: appearance)
-        } else {
-            sharingError = S.sharedLinkInvalid.S
-        }
-    }
-
-    // Content stays in the separate reader. Appearance follows native text controls, with a durable backup.
-    func openSharedPrayer(_ link: SharedPrayerLink, appearance: Bool = false) {
-        sharingError = nil
-        NotificationCenter.default.post(name: SharedPrayerSession.willOpen, object: nil)
-        ttsLoadID += 1
-        sharedTTSPrayerText = .idle
-        sharedLoadID += 1
-        let accepted = appearance ? link.resolvingFont { FontName.resolve($0)?.systemName } : link
-        var local = dataSource.readerSettings()
-        if let previous = sharedPrayerLink {
-            local = previous.request(local: local, appearance: true)
-        }
-        sharedPrayerLink = sharedSession.open(accepted, local: textOptions.rendererOptions(local), appearance: appearance)
-        if appearance, let resolved = sharedPrayerLink {
-            textOptions.applyAppearance(from: accepted.parameters, resolved: resolved.parameters)
-        }
-        sharedResolvedLink = nil
-        sharedPrayerText = .idle
-        keepSharedChanges = false
-        sharedSessionActive = true
-        presentedSheet = .sharedPrayer
-        // A second URL can arrive while the same cover is already visible; onAppear
-        // will not run again. Start the new request here, independently of presentation.
-        loadSharedPrayer()
-    }
-
-    func loadSharedPrayer(policy: DataSourcePolicy = .forceLocal) {
-        guard let current = sharedPrayerLink else { return }
-        let link = SharedPrayerLink(validated: textOptions.rendererOptions(current.parameters))
-        sharedPrayerLink = link
-        if sharedSessionActive { sharedSession.update(link) }
-        sharedLoadID += 1
-        let loadID = sharedLoadID
-        sharedPrayerText = .loading
-        sharedResolvedLink = nil
-        dataSource.getSharedPrayerText(link, tts: false, policy: policy) { [weak self] text, error in
-            guard let self = self, loadID == self.sharedLoadID else { return }
-            if let text = text, error == nil {
-                self.sharedPrayerText = .loaded(text)
-                self.sharedResolvedLink = SharedPrayerLink.rendered(in: text)
-                if let resolved = self.sharedResolvedLink {
-                    self.sharedPrayerLink = resolved
-                    if self.keepSharedChanges && !self.applySharedSettings(resolved) {
-                        // A later inline choice may be unsupported by the native model.
-                        // Fall back to another temporary session without losing saved settings.
-                        self.keepSharedChanges = false
-                        self.sharedSessionActive = true
-                        self.sharedSession.open(resolved, local: resolved.parameters, appearance: false)
-                    }
-                    if self.sharedSessionActive { self.sharedSession.update(resolved) }
-                }
-            } else {
-                self.sharedPrayerText = .failed(error ?? DataSourceError.emptyResponse, { [weak self] policy in self?.loadSharedPrayer(policy: policy) })
-            }
-        }
-    }
-
-    func handleSharedPrayerLink(_ url: URL) {
-        if let link = SharedPrayerLink.following(url, relativeTo: sharedPrayerLink, rendererHost: NetworkConstants.serverHost) {
-            sharedPrayerLink = link
-            if sharedSessionActive { sharedSession.update(link) }
-            sharedResolvedLink = nil
-            loadSharedPrayer()
-        } else if ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
-            if url.host == "bible.com" || url.host?.hasSuffix(".bible.com") == true { UIApplication.shared.open(url) }
-            else { sharedExternalLink = IdentifiableURL(url: url) }
-        }
-    }
-
-    func restorePersonalSettings() {
-        ttsLoadID += 1
-        sharedTTSPrayerText = .idle
-        sharedLoadID += 1
-        sharedSession.restore()
-        textOptions = TextOptions()
-        UIApplication.shared.windows.first?.overrideUserInterfaceStyle = textOptions.colorScheme.uikitColorScheme
-        sharedSessionActive = false
-        keepSharedChanges = false
-        sharedExternalLink = nil
-        sharedPrayerLink = nil
-        sharedResolvedLink = nil
-        sharedPrayerText = .idle
-        presentedSheet = nil
-    }
-
-    func keepSharedSettings() {
-        guard let link = sharedResolvedLink, applySharedSettings(link) else { return }
-        sharedSession.finish()
-        sharedSessionActive = false
-        keepSharedChanges = true
-    }
-
-    private func applySharedSettings(_ link: SharedPrayerLink) -> Bool {
-        // A resolved backend response supplies effective words, not guesses about force flags/defaults.
-        guard let language = Language(rawValue: link.parameters["j"] == "c2" ? "cz" : link.parameters["j"] ?? "") else {
-            sharingError = S.sharedSettingsUnsupported.S
-            return false
-        }
-        let calendar = link.parameters["k"].flatMap { $0.isEmpty ? nil : $0 }
-            ?? (link.parameters["j"] == "c2" ? "czop" : language.availableCalendars.first ?? "")
-        var personal: [String: String] = [:]
-        for index in 0...6 {
-            let key = "o\(index)"
-            personal[key] = String((UserDefaults.standard.object(forKey: key) as? NSNumber)?.uint64Value ?? (key == "o2" ? 16896 : 0))
-        }
-        guard language.availableCalendars.contains(calendar), let settings = link.settingsToKeep(local: personal, appearance: true) else {
-            sharingError = S.sharedSettingsUnsupported.S
-            return false
-        }
-        isUpdatingFromPrayerLink = true
-        defer { isUpdatingFromPrayerLink = false }
-        let options = DataSourceOptions(dataSourceType: dataSourceOptions?.dataSourceType ?? .alwaysCGI,
-            language: language, uiLanguage: dataSourceOptions?.uiLanguage ?? (language.isUILanguage ? language : currentUILanguage), calendar: calendar)
-        options.save()
-        dataSourceOptions = options
-        dataSourceOptionsNeeded = false
-        dataSource.setOptions(options)
-        currentLiturgicalLanguage = language
-        currentUILanguage = options.uiLanguage
-        for (key, rawValue) in settings where SharedPrayerLink.isWord(key) {
-            if let value = UInt64(rawValue) { UserDefaults.standard.set(NSNumber(value: value), forKey: key) }
-        }
-        let references = UInt64(settings["o0"] ?? "") ?? 0
-        let bibleMode: BibleLinkMode = references & 2 == 0 ? .off : references & 4096 == 0 ? .website : .bibleCom
-        UserDefaults.standard.set(bibleMode.rawValue, forKey: BibleLinkMode.userDefaultsKey)
-        prayerScreenSettings.refreshBibleLinkMode()
-        reload()
-        return true
-    }
-
-    func linkToShare(in html: String) -> URL? {
-        guard let rendered = SharedPrayerLink.rendered(in: html) else { return nil }
-        let displayed = SharedPrayerLink(validated: textOptions.rendererOptions(rendered.parameters))
-        return SharedPrayerLink(url: displayed.url, appearance: true)?.sharingURL
-    }
-
     func didDismissSheet() {
-        if presentedSheet == nil && dataSourceOptionsNeeded { presentedSheet = .setup }
-    }
-
-    var sharedPrayer: Prayer {
-        let type = PrayerType(rawValue: sharedPrayerLink?.parameters["p"] ?? "") ?? .morningPrayer
-        let celebration = Celebration(id: "", title: S.sharedPrayer.S, subtitle: "", liturgicalColor: .green)
-        return Prayer(day: day, celebration: celebration, type: type, customName: S.sharedPrayer.S)
-    }
-
-    var sharedLanguage: Language? {
-        let code = sharedPrayerLink?.parameters["j"]
-        return Language(rawValue: code == "c2" ? "cz" : code ?? "")
+        if presentedSheet == nil && dataSourceOptionsNeeded && !sharing.isShown { presentedSheet = .setup }
     }
 
     func setDataSourceOptions(_ options: DataSourceOptions) {
@@ -479,24 +302,15 @@ class BreviarModel : NSObject, ObservableObject {
         }
     }
     
-    func loadTTSPrayer(_ prayer: Prayer, opts: [String: String] = [:], policy: DataSourcePolicy = .automatic, shared: Bool = false) {
-        if shared { sharedTTSPrayerText = .loading } else { ttsPrayerText = .loading }
+    func loadTTSPrayer(_ prayer: Prayer, opts: [String: String] = [:], policy: DataSourcePolicy = .automatic) {
+        ttsPrayerText = .loading
         self.ttsLoadID += 1
         let loadID = self.ttsLoadID
 
         let retry: (DataSourcePolicy) -> Void = { policy in
-            self.loadTTSPrayer(prayer, opts: opts, policy: policy, shared: shared)
+            self.loadTTSPrayer(prayer, opts: opts, policy: policy)
         }
 
-        if shared, let current = sharedPrayerLink {
-            let link = SharedPrayerLink(validated: textOptions.rendererOptions(current.parameters))
-            self.dataSource.getSharedPrayerText(link, tts: true, policy: policy == .automatic ? .forceLocal : policy) { text, error in
-                guard loadID == self.ttsLoadID else { return }
-                if let text = text, error == nil { self.sharedTTSPrayerText = .loaded(text) }
-                else { self.sharedTTSPrayerText = .failed(error ?? DataSourceError.emptyResponse, retry) }
-            }
-            return
-        }
         if let (day, celebration) = self.getCurrentCelebration() {
             self.dataSource.getTTSPrayerText(day: day, celebration: celebration, prayerType: prayer.type, opts: opts, policy: policy) { (text, error) in
                 guard loadID == self.ttsLoadID else { return }
@@ -509,9 +323,16 @@ class BreviarModel : NSObject, ObservableObject {
         }
     }
     
-    func unloadTTSPrayer(shared: Bool) {
+    func unloadTTSPrayer() {
         ttsLoadID += 1
-        if shared { sharedTTSPrayerText = .idle } else { ttsPrayerText = .idle }
+        ttsPrayerText = .idle
+    }
+
+    /// The public link of the loaded prayer, with the appearance it is displayed with.
+    func linkToShare() -> URL? {
+        guard case .loaded(let html) = prayerText, let rendered = SharedPrayerLink.rendered(in: html) else { return nil }
+        let displayed = SharedPrayerLink(validated: textOptions.rendererOptions(rendered.parameters))
+        return SharedPrayerLink(url: displayed.url, appearance: true)?.sharingURL
     }
 
     func loadAboutPage() {
@@ -623,10 +444,13 @@ class BreviarModel : NSObject, ObservableObject {
     }
 
     func navigateToDay(_ day: Day) {
+        sharing.isActive = false
         self.loadDay(day)
     }
     
     func navigateToPrayer(day: Day, prayerType: PrayerType) {
+        sharing.isActive = false
+
         // Clear any existing prayer text
         self.unloadPrayer()
         
@@ -679,6 +503,58 @@ class BreviarModel : NSObject, ObservableObject {
     }
 }
 
+extension BreviarModel: SharedPrayerHost {
+    func applyContentSettings(language: Language, calendar: String, words: [String: String]) {
+        isUpdatingFromPrayerLink = true
+        defer { isUpdatingFromPrayerLink = false }
+        let options = DataSourceOptions(dataSourceType: dataSourceOptions?.dataSourceType ?? .alwaysCGI,
+            language: language, uiLanguage: language.isUILanguage ? language : (dataSourceOptions?.uiLanguage ?? currentUILanguage), calendar: calendar)
+        options.save()
+        dataSourceOptions = options
+        dataSourceOptionsNeeded = false
+        dataSource.setOptions(options)
+        currentLiturgicalLanguage = language
+        currentUILanguage = options.uiLanguage
+        for (key, rawValue) in words {
+            if let value = UInt64(rawValue) { UserDefaults.standard.set(NSNumber(value: value), forKey: key) }
+        }
+        let references = UInt64(words["o0"] ?? "") ?? 0
+        let bibleMode: BibleLinkMode = references & UInt64(BibleLinkMode.referencesFlag) == 0 ? .off
+            : references & UInt64(BibleLinkMode.bibleComFlag) == 0 ? .website : .bibleCom
+        UserDefaults.standard.set(bibleMode.rawValue, forKey: BibleLinkMode.userDefaultsKey)
+        prayerScreenSettings.refreshBibleLinkMode()
+        reload()
+    }
+
+    func restoreContentSettings(_ restore: () -> Bool) {
+        isUpdatingFromPrayerLink = true
+        defer { isUpdatingFromPrayerLink = false }
+        guard restore() else { return }
+        if let options = DataSourceOptions.savedOptions {
+            options.save()
+            dataSourceOptions = options
+            dataSource.setOptions(options)
+            currentLiturgicalLanguage = options.language
+            currentUILanguage = options.uiLanguage
+            dataSourceOptionsNeeded = false
+        } else {
+            // The shared prayer was opened before the initial setup.
+            dataSourceOptions = nil
+            dataSourceOptionsNeeded = true
+        }
+        prayerScreenSettings.refreshBibleLinkMode()
+        reload()
+    }
+
+    func sharedPrayerWillShow() {
+        if presentedSheet == .setup { presentedSheet = nil }
+    }
+
+    func sharedPrayerDidClose() {
+        if dataSourceOptionsNeeded && presentedSheet == nil { presentedSheet = .setup }
+    }
+}
+
 enum LoadingState<Value> {
     case idle
     case loading
@@ -698,6 +574,6 @@ enum NavigationTarget: Equatable {
 }
 
 enum AppSheet: String, Identifiable {
-    case setup, sharedPrayer
+    case setup
     var id: String { rawValue }
 }

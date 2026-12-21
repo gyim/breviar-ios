@@ -14,17 +14,13 @@ struct BreviarApp: App {
     
     var body: some Scene {
         WindowGroup {
-            MainScreen().environmentObject(model)
+            MainScreen().environmentObject(model).environmentObject(model.sharing)
                 .onAppear() {
                     // Set UI and liturgical languages
                     if let options = model.dataSourceOptions {
                         currentLiturgicalLanguage = options.language
                         currentUILanguage = options.uiLanguage
                     }
-                    
-                    // Set color scheme
-                    let window = UIApplication.shared.windows.first
-                    window?.overrideUserInterfaceStyle = model.textOptions.colorScheme.uikitColorScheme
                     
                     // Load an empty WKWebView so that it is faster to load on prayer screen
                     _ = WKWebView()
@@ -33,15 +29,12 @@ struct BreviarApp: App {
                         ScreenshotMode.openURL = handleIncomingURL
                     }
                 }
-                .modifier(SharingAlert(model: model, presenter: nil))
+                .modifier(SharingAlert(model: model, sharing: model.sharing, presenter: nil))
                 .fullScreenCover(item: $model.presentedSheet, onDismiss: model.didDismissSheet) { sheet in
                     switch sheet {
                     case .setup:
                         DataSourceOptionsWizard().environmentObject(model)
-                            .modifier(SharingAlert(model: model, presenter: .setup))
-                    case .sharedPrayer:
-                        SharedPrayerScreen().environmentObject(model)
-                            .modifier(SharingAlert(model: model, presenter: .sharedPrayer))
+                            .modifier(SharingAlert(model: model, sharing: model.sharing, presenter: .setup))
                     }
                 }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -62,11 +55,10 @@ struct BreviarApp: App {
         print("Breviar app opened with URL: \(url)")
         
         if ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
-            model.receiveSharedPrayer(url)
+            model.sharing.receive(url)
             return
         }
         guard url.scheme == "breviar" else { return }
-        if model.presentedSheet == .sharedPrayer { model.presentedSheet = nil }
         
         let host = url.host ?? ""
         let pathComponents = url.pathComponents.filter { $0 != "/" }

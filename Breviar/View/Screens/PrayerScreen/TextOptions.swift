@@ -155,6 +155,22 @@ enum ColorScheme: String {
     }
 }
 
+/// Applies the color scheme of the text options on screen to the whole window.
+/// SwiftUI workaround: there is no reliable way to set color scheme to .unspecified, so we use UIKit instead
+struct WindowColorScheme: ViewModifier {
+    @ObservedObject var textOptions: TextOptions
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { apply(textOptions.colorScheme) }
+            .onChange(of: textOptions.colorScheme) { apply($0) }
+    }
+
+    private func apply(_ colorScheme: ColorScheme) {
+        UIApplication.shared.windows.first?.overrideUserInterfaceStyle = colorScheme.uikitColorScheme
+    }
+}
+
 struct ColorSchemeChooserView : View {
     @Binding var colorScheme: ColorScheme
     
@@ -226,7 +242,7 @@ struct ColorSchemeButton : View {
 
 struct TextOptions_Previews: PreviewProvider {
     struct TextOptionsViewContainer: View {
-        @StateObject var textOptions = TextOptions()
+        @StateObject var textOptions = TextOptions.personal()
         
         var body: some View {
             TextOptionsView(textOptions: textOptions, prayer: nil)

@@ -17,7 +17,8 @@ protocol BreviarDataSource {
     func getPrayerText(day: LiturgicalDay, celebration: Celebration, prayerType: PrayerType, opts: [String: String], policy: DataSourcePolicy, handler: @escaping (String?, Error?) -> Void)
     func getTTSPrayerText(day: LiturgicalDay, celebration: Celebration, prayerType: PrayerType, opts: [String: String], policy: DataSourcePolicy, handler: @escaping (String?, Error?) -> Void)
     func parsePrayerLink(url: URL) -> BreviarLink
-    func getSharedPrayerText(_ link: SharedPrayerLink, tts: Bool, policy: DataSourcePolicy, handler: @escaping (String?, Error?) -> Void)
+    /// The handler also tells whether the text came from the CGI built into the app.
+    func getSharedPrayerText(_ link: SharedPrayerLink, tts: Bool, policy: DataSourcePolicy, handler: @escaping (String?, Error?, _ local: Bool) -> Void)
     func getSettingsEntries(policy: DataSourcePolicy, handler: @escaping ([SettingsEntry]?, Error?) -> Void)
     func getAboutPage(handler: @escaping (String?, Error?) -> Void)
 }
@@ -25,8 +26,8 @@ protocol BreviarDataSource {
 // Preview/test data sources need not implement the local CGI sharing endpoint.
 extension BreviarDataSource {
     func readerSettings() -> [String: String] { [:] }
-    func getSharedPrayerText(_ link: SharedPrayerLink, tts: Bool, policy: DataSourcePolicy, handler: @escaping (String?, Error?) -> Void) {
-        handler(nil, DataSourceError.emptyResponse)
+    func getSharedPrayerText(_ link: SharedPrayerLink, tts: Bool, policy: DataSourcePolicy, handler: @escaping (String?, Error?, _ local: Bool) -> Void) {
+        handler(nil, DataSourceError.emptyResponse, true)
     }
 }
 
@@ -343,7 +344,8 @@ class CGIDataSource : BreviarDataSource {
 
     /// Runs one CGI query according to the policy, falling back to the local CGI whenever
     /// the server cannot deliver a usable response. Must be called on the main queue.
-    private func load<T>(args: [String: String], policy: DataSourcePolicy, parse: @escaping (Data) -> Result<T, Error>, handler: @escaping (T?, Error?) -> Void) {
+    private func load<T>(args: [String: String], policy: DataSourcePolicy, parse: @escaping (Data) -> Result<T, Error>,
+                         fromLocal: ((Bool) -> Void)? = nil, handler: @escaping (T?, Error?) -> Void) {
         let mode = self.options?.dataSourceType
         let tracksProvenance = (policy != .forceLocal && mode != .alwaysCGI)
 
@@ -352,6 +354,7 @@ class CGIDataSource : BreviarDataSource {
                 if tracksProvenance {
                     self.networkStatus.didFinishLoad(local: true)
                 }
+                fromLocal?(true)
                 switch result {
                 case .success(let value):
                     handler(value, nil)
@@ -372,6 +375,7 @@ class CGIDataSource : BreviarDataSource {
             case .success(let value):
                 self.networkStatus.clearCooldown()
                 self.networkStatus.didFinishLoad(local: false)
+                fromLocal?(false)
                 handler(value, nil)
             case .failure(let failure):
                 if failure.startsCooldown && self.networkStatus.isConnected {
@@ -545,8 +549,10 @@ class CGIDataSource : BreviarDataSource {
         return String(option);
     }
     
+    static let defaultDisplayOptions: UInt64 = 16896
+
     private func storedDisplayOptions() -> String {
-        guard let number = UserDefaults.standard.object(forKey: "o2") as? NSNumber else { return "16896" }
+        guard let number = UserDefaults.standard.object(forKey: "o2") as? NSNumber else { return String(Self.defaultDisplayOptions) }
         return String(number.uint64Value)
     }
 
@@ -578,16 +584,18 @@ class CGIDataSource : BreviarDataSource {
         getPrayerText(day: day, celebration: celebration, prayerType: prayerType, opts: ttsOpts, policy: policy, handler: handler)
     }
     
-    func getSharedPrayerText(_ link: SharedPrayerLink, tts: Bool, policy: DataSourcePolicy, handler: @escaping (String?, Error?) -> Void) {
-        // Sharing always opens locally; it must not require cellular data or a server.
-        // The session has already applied the recipient's policy. Never re-filter on reload or TTS.
-        var args = link.request(local: readerSettings(), appearance: true)
+    func getSharedPrayerText(_ link: SharedPrayerLink, tts: Bool, policy: DataSourcePolicy, handler: @escaping (String?, Error?, _ local: Bool) -> Void) {
+        // A complete request: the model has already merged the recipient's settings and choices.
+        var args = link.parameters
         if tts {
             args["of0bf"] = "1"
             args["of2rm"] = "0"
             args["of0r"] = "0"
         }
-        load(args: args, policy: policy, parse: CGIDataSource.parsePrayerHTML, handler: handler)
+        var local = true
+        load(args: args, policy: policy, parse: CGIDataSource.parsePrayerHTML, fromLocal: { local = $0 }) { text, error in
+            handler(text, error, local)
+        }
     }
 
     private static func getHTMLBody(_ html: String) -> String {

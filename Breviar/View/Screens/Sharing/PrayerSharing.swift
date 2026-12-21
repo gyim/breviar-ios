@@ -4,19 +4,69 @@ import CoreImage.CIFilterBuiltins
 
 struct SharingAlert: ViewModifier {
     @ObservedObject var model: BreviarModel
+    @ObservedObject var sharing: SharedPrayerModel
     let presenter: AppSheet?
     func body(content: Content) -> some View {
         content.alert(S.sharePrayer.S, isPresented: Binding(
-            get: { model.sharingError != nil && model.presentedSheet == presenter },
-            set: { if !$0 { model.sharingError = nil } }
+            get: { sharing.error != nil && model.presentedSheet == presenter },
+            set: { if !$0 { sharing.error = nil } }
         )) {
-            Button(S.close.S, role: .cancel) { model.sharingError = nil }
-        } message: { Text(model.sharingError ?? "") }
+            Button(S.close.S, role: .cancel) { sharing.error = nil }
+        } message: { Text(sharing.error ?? "") }
         // A separate view, so the sheet does not conflict with other presentations on iOS 15.
         .background(Color.clear.sheet(item: Binding(
-            get: { model.presentedSheet == presenter ? model.incomingWebLink : nil },
-            set: { model.incomingWebLink = $0 }
+            get: { model.presentedSheet == presenter ? sharing.incomingWebLink : nil },
+            set: { sharing.incomingWebLink = $0 }
         )) { link in SafariView(url: link.url).ignoresSafeArea() })
+    }
+}
+
+/// The most recently received shared prayer.
+struct SharedPrayerScreen: View {
+    @EnvironmentObject var sharing: SharedPrayerModel
+
+    var body: some View {
+        PrayerScreen(source: PrayerSource(
+            prayer: sharing.prayer,
+            text: sharing.text,
+            ttsText: sharing.ttsText,
+            ttsLanguage: sharing.ttsLanguage,
+            textOptions: sharing.readerTextOptions,
+            notice: sharing.textIsLocal && !sharing.offlineNoticeDismissed ? OfflineNotice.html : nil,
+            externalLink: $sharing.externalLink,
+            onAppear: { if case .idle = sharing.text { sharing.load() } },
+            onDisappear: {}, // stays loaded, so that it opens quickly from the main screen
+            reload: { sharing.load() },
+            loadTTS: { sharing.loadTTS() },
+            unloadTTS: { sharing.unloadTTS() },
+            handleLink: handleLink,
+            // Pass on the received link unchanged, whatever the local appearance.
+            linkToShare: { sharing.receivedURL }
+        ), shared: true)
+    }
+
+    private func handleLink(_ url: URL) {
+        switch url {
+        case OfflineNotice.downloadURL: sharing.load(policy: .forceRemote)
+        case OfflineNotice.dismissURL: sharing.offlineNoticeDismissed = true
+        default: sharing.handleLink(url)
+        }
+    }
+}
+
+/// Shown when the shared prayer text did not come from the server.
+private enum OfflineNotice {
+    static let downloadURL = URL(string: "breviar-notice:download")!
+    static let dismissURL = URL(string: "breviar-notice:dismiss")!
+
+    static var html: String {
+        func escaped(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+        }
+        return "<div id=\"shared-notice\"><span class=\"notice-text\">\(escaped(S.sharedOfflineNotice.S)) "
+            + "<a href=\"\(downloadURL.absoluteString)\">\(escaped(S.downloadOnlineText.S))</a></span>"
+            + "<a class=\"notice-close\" href=\"\(dismissURL.absoluteString)\" aria-label=\"\(escaped(S.close.S))\">&#x2715;</a></div>"
     }
 }
 
@@ -102,43 +152,101 @@ private struct NativePrayerShareButton: UIViewRepresentable {
     }
 }
 
-struct SharedPrayerScreen: View {
-    @EnvironmentObject var model: BreviarModel
-    var body: some View {
-        NavigationView {
-            PrayerScreen(prayer: model.sharedPrayer, prayerText: $model.sharedPrayerText,
-                         textOptions: $model.textOptions, shared: true)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Menu {
-                            if model.sharedSessionActive {
-                                Text(S.sharedSettingsTemporary.S)
-                                Button(S.restorePrayerSettings.S) { model.restorePersonalSettings() }
-                                Button(S.keepPrayerSettings.S) { model.keepSharedSettings() }
-                                    .disabled(model.sharedResolvedLink == nil)
-                            }
-                            Button(S.back.S) { model.presentedSheet = nil }
-                        } label: { Label(S.sharedPrayer.S, systemImage: "ellipsis.circle") }
-                    }
-                }
-        }.navigationViewStyle(StackNavigationViewStyle())
-    }
+/// The choices of "Adopt settings" for the shared prayer. Applied by the presenter once the sheet is gone.
+struct SharedSettingsChoice: Equatable {
+    var content: SharedContentScope
+    var appearance: SharedAppearanceScope
 }
 
-struct SharedPrayerControls: View {
-    @EnvironmentObject var model: BreviarModel
+struct SharedSettingsSheet: View {
+    let current: SharedSettingsChoice
+    /// Only the settings of a loaded text can be applied to all prayers.
+    let contentIsResolved: Bool
+    @Binding var accepted: SharedSettingsChoice?
+    @Environment(\.dismiss) private var dismiss
+    @State private var content: SharedContentScope
+    @State private var appearance: SharedAppearanceScope
+    @State private var confirmationShown = false
+
+    init(current: SharedSettingsChoice, contentIsResolved: Bool, accepted: Binding<SharedSettingsChoice?>) {
+        self.current = current
+        self.contentIsResolved = contentIsResolved
+        self._accepted = accepted
+        self._content = State(initialValue: current.content)
+        self._appearance = State(initialValue: current.appearance)
+    }
+
     var body: some View {
-        if model.sharedSessionActive {
-            VStack(spacing: 6) {
-                Text(S.sharedSettingsTemporary.S).font(.caption)
+        let list = NavigationView {
+            List {
+                Section(header: SectionHeader(title: S.sharedTextSettings.S, subtitle: S.sharedTextSettingsSubtitle.S)) {
+                    ChoiceRow(title: S.adoptForSharedPrayer.S, checked: content == .shared) { content = .shared }
+                    ChoiceRow(title: S.adoptForAllPrayers.S, checked: content == .all) { content = .all }
+                        .disabled(!contentIsResolved && current.content != .all)
+                }
+                Section(header: SectionHeader(title: S.sharedDisplaySettings.S, subtitle: S.sharedDisplaySettingsSubtitle.S)) {
+                    ChoiceRow(title: S.dontAdopt.S, checked: appearance == .none) { appearance = .none }
+                    ChoiceRow(title: S.adoptForSharedPrayer.S, checked: appearance == .shared) { appearance = .shared }
+                    ChoiceRow(title: S.adoptForAllPrayers.S, checked: appearance == .all) { appearance = .all }
+                }
+            }
+            .listStyle(InsetGroupedListStyle())
+            .navigationTitle(S.adoptSettings.S)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(S.cancel.S) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(S.ok.S) {
+                        let newlyAll = (content == .all && current.content != .all)
+                            || (appearance == .all && current.appearance != .all)
+                        if newlyAll { confirmationShown = true } else { accept() }
+                    }
+                }
+            }
+            .alert(S.confirmAdoptForAllPrayers.S, isPresented: $confirmationShown) {
+                Button(S.yes.S) { accept() }
+                Button(S.cancel.S, role: .cancel) {}
+            }
+        }
+        .navigationViewStyle(StackNavigationViewStyle())
+
+        if #available(iOS 16.0, *) {
+            list.presentationDetents([.medium, .large])
+        } else {
+            list
+        }
+    }
+
+    private func accept() {
+        let choice = SharedSettingsChoice(content: content, appearance: appearance)
+        accepted = choice == current ? nil : choice
+        dismiss()
+    }
+
+    private struct SectionHeader: View {
+        let title: String
+        let subtitle: String
+        var body: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle).textCase(nil).font(.footnote)
+            }
+        }
+    }
+
+    private struct ChoiceRow: View {
+        let title: String
+        let checked: Bool
+        let action: () -> Void
+        @Environment(\.isEnabled) private var isEnabled
+        var body: some View {
+            Button(action: action) {
                 HStack {
-                    Button(S.sharedPrayer.S) { model.presentedSheet = .sharedPrayer }
+                    Text(title).foregroundColor(isEnabled ? .primary : .secondary)
                     Spacer()
-                    Button(S.restorePrayerSettings.S) { model.restorePersonalSettings() }
-                    Button(S.keepPrayerSettings.S) { model.keepSharedSettings() }
-                        .disabled(model.sharedResolvedLink == nil)
-                }.font(.caption)
-            }.padding().background(Color(UIColor.systemBackground))
+                    if checked { Image(systemName: "checkmark").foregroundColor(.accentColor) }
+                }
+            }
         }
     }
 }

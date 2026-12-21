@@ -91,7 +91,6 @@ struct PrayerScreenSettingsView : View {
     
     var body: some View {
         Section(header: Text(S.prayerScreenSettings.S)) {
-            Toggle(S.applySharedAppearance.S, isOn: $acceptSharedAppearance)
             NavigationLink(
                 destination: FullscreenModeSettingsView(prayerScreenSettings: prayerScreenSettings),
                 label: {
@@ -105,6 +104,8 @@ struct PrayerScreenSettingsView : View {
                         SettingsStringLabel(name: S.bibleReferences.S, value: prayerScreenSettings.bibleLinkMode.localizedDescription)
                     })
             }
+
+            Toggle(S.applySharedAppearance.S, isOn: $acceptSharedAppearance)
         }
     }
 }

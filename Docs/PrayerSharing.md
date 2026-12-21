@@ -29,13 +29,13 @@ link that still reaches the app but is not a readable prayer page opens in the
 in-app browser (`incomingWebLink`) instead of showing an error.
 
 **Settings → Prayer screen settings → Apply appearance from shared prayers** is
-off by default. With it off, incoming links import only content options. With it
-on, visual options are accepted as well. Unused visual values are discarded
-before value validation and before the CGI request is built. Missing settings
-retain current values. The content masks for words 0 and 2 match Android's
+off by default. It only sets the default of the display choice of a newly received
+link (off: Don't adopt, on: Only for the shared prayer); the received link always
+keeps the sender's appearance, so the choice can be changed later. With Don't
+adopt, the request is re-parsed without appearance: visual values and the visual
+bits of o0/o2 are dropped before the CGI request is built. Missing settings retain
+current values. The content masks for words 0 and 2 match Android's
 `PrayerLink`; update both clients together when those words gain content flags.
-The preference is captured when opening each link; changing it does not alter
-the current reader, its reloads/TTS, or the scope of Restore.
 
 The native font, scale, bold setting and actual light/dark appearance are
 included when sharing, even if changed since the last render. Automatic shares
@@ -54,7 +54,7 @@ resolution accepts the existing native choices, installed fonts/families and
 CSS generic families. Unavailable fonts leave the current font unchanged; font
 files and sender CSS are never downloaded. This uses UIKit font metadata, not
 font-file enumeration/parsing. Palettes/spacing without native controls are
-stored and rendered, so Keep and subsequent sharing retain them. Native
+stored and rendered, so applying them to all prayers and subsequent sharing retain them. Native
 fullscreen, playback and network controls continue to use local preferences.
 
 Sharing requires the core renderer's hidden metadata element:
@@ -69,7 +69,7 @@ words. Dated prayers must have explicit dates, and `qt=plo` must carry `r=`.
 Daily overviews (`qt=pdnes` without `p=`) remain relative to today. The client
 never substitutes the phone's date or reconstructs options from an older URL.
 An old backend without metadata cannot create a QR code. Incoming links can
-still be read; Keep remains disabled until a resolved response is available.
+still be read; content cannot be applied to all prayers until a resolved response is available.
 
 The marker lives in the HTML body and survives the existing `getHTMLBody`
 extraction. No new C++/Objective-C bridge API is needed. Bundle the current
@@ -82,36 +82,72 @@ submodule, also register all translation units required by its current iOS
 build instructions; this repository's older C++ source list is not updated by
 this frontend patch.
 
-## Temporary reader
+## Shared reader
 
-Incoming links open a separate, offline-by-default reader which reuses the
-existing prayer WebView, text controls and TTS. Explicit Retry from server still
-uses the existing network retry path. A dedicated `sharedPrayer.session`
-defaults dictionary persists the accepted temporary query, including subsequent
-inline prayer choices, across app restarts. Personal content settings are
-untouched until **Keep these settings** is chosen. Appearance imports use the
-native text options, backed up once at the start of the session. Subsequent
-links never replace that original snapshot. The CGI celebration field `ds`
-never overwrites iOS's unrelated `ds` data-source preference.
+`SharedPrayerModel` (`Breviar/Model/Sharing/`) owns the shared reader: its state,
+loading, the adoption choices and the lifetime. `BreviarModel` creates it as
+`sharing` and acts as its `SharedPrayerHost`, applying or restoring personal
+content settings and deferring the initial setup, so its own state stays
+private. Views observe it as a separate environment object, as SwiftUI does not
+propagate changes of a nested `ObservableObject`.
 
-The ellipsis menu offers Restore, Keep and Back. Back hides the shared reader
-without ending the temporary session; its controls remain on the main screen.
-Restore closes the session and returns to the underlying reader in a running
-app, or to the user's own main screen after a cold start. In content-only
-sessions, local appearance edits survive Restore. If any link imported
-appearance, Restore instead restores the original font, size, weight, scheme
-(including Automatic) and palettes/spacing, even after a restart or after the
-import preference was turned off. Keep adopts resolved accepted content and
-appearance and clears the backup. Both actions leave native device settings
-and pinch zoom alone. Subsequent inline content choices in the kept reader are also
-saved; if a later choice is unsupported it becomes temporary again. A language
-or calendar that the native settings model does not support can still be read
-if available in the bundled CGI (or through Retry from server), but cannot be
-kept. It never corrupts the saved configuration or substitutes another calendar.
+An incoming link is pushed on the main navigation stack, like other prayers
+opened through a link, and reuses the prayer WebView, text controls and TTS. Its
+toolbar has the QR button, text options and an ellipsis menu with **Adopt
+settings** and **Playback**; the system back button returns to the main screen.
+While a shared prayer is available, the main screen shows a **Shared prayer**
+row (QR icon) in its own group at the top of the Prayers section, so the reader
+can be reopened after visiting other screens. The navigation link is hidden
+outside the day's list, so reloading the day does not pop the reader.
 
-The app uses one root presentation slot for initial setup and the shared reader,
-so a link received on first launch does not stack two full-screen covers. The
-existing `breviar://today/...` and dated custom URLs remain supported.
+Only the last link is kept (`sharedPrayer.session`). Receiving a different link
+replaces it and drops its backups; receiving the same link again keeps its
+choices and backups, but returns to the received prayer. The row disappears 30 minutes after the user left the reader
+(`SharedPrayerSession.lifetimeAfterReturn`), measured with the wall clock, so a
+locked phone counts; it never expires while the reader is shown. After a restart
+the row is offered as if the user had just left the reader. The app does not
+reopen the reader by itself.
+
+The QR button of the shared reader always shares the received link
+(`receivedURL`, normalised with `sh=1`), whatever the local appearance or inline
+navigation, so the same text and look can be passed on from device to device.
+
+The text is loaded with the automatic policy, so the server is preferred when the
+network settings allow it. When the text comes from the built-in CGI, a dismissible
+notice at the top of the page (inside the WebView, so it scrolls away) offers
+**Download online text**, which retries with `.forceRemote`. Once a text came
+from the server, reloads, inline navigation and TTS use the same source.
+
+### Adopt settings
+
+The dialog has two independent choices:
+
+- Text settings (language, calendar and its options): Only for the shared prayer
+  (default) or Apply to all prayers.
+- Display settings (colors, font): Don't adopt, Only for the shared prayer, or
+  Apply to all prayers.
+
+Choosing Apply to all prayers asks for confirmation. Applying content to all
+prayers saves the resolved language, calendar and option words (visual bits of
+o0/o2 stay personal); the UI language follows the breviary language except for
+Latin. Before the first such change, the personal values (`j, k, ui_lang,
+o0…o6, bibleLinkMode`, or the `ReaderAppearance.preferenceKeys`) are backed up in
+the session. Choosing Only for the shared prayer / Don't adopt again restores the
+backup, including values that were absent. Expiry and replacement never revert
+anything. A language or calendar that the native settings model does not
+support can still be read, but cannot be applied to all prayers.
+
+Appearance for the shared prayer only uses a separate `TextOptions` instance,
+which saves its edits in the session (`sharedAppearance`) instead of the personal
+settings. `WindowColorScheme` on the main screen applies the color scheme of the
+shared reader to the window while it is shown, and the personal scheme otherwise.
+The CGI celebration field `ds` never overwrites iOS's unrelated `ds`
+data-source preference.
+
+If the initial setup is still needed when a link arrives, the setup cover is
+dismissed while the reader is shown and presented when the user returns. The
+existing `breviar://today/...` and dated custom URLs remain supported and pop
+the shared reader.
 
 ## Universal Links: deployment needed
 
@@ -156,9 +192,10 @@ session checks with `swiftc` (Linux or macOS; set `SWIFTC` if needed). It covers
 canonical metadata, full outgoing appearance, both import policies, fixed/relative
 dates, masks and UInt64 values, ignored/invalid visual parameters, local font
 fallback, native scale/weight/theme mapping, palette CSS, partial inline
-navigation, session recreation, repeated links, restoration after preference
-changes, and keeping content without overwriting the `ds` preference. The Xcode project
-registers all new Swift sources in the app target, not the widget target.
+navigation, session choices and recreation, repeated and replacing links,
+backups and their restoration, the lifetime after leaving the reader, and keeping content without overwriting the `ds` preference.
+The Xcode project registers all new Swift sources in the app target, not the
+widget target.
 
 From the repository root:
 
@@ -176,23 +213,23 @@ build is still required. Check on iPhone and iPad:
    scan in both directions between Android and iOS, copy and share the URL.
 2. A dated prayer still opens on its original date; a daily overview stays today.
    Check Christmas `qt=plo`, a Commons choice and Ordinarium `qt=pst&st=2`.
-3. Receive a link while running, while another shared reader is open, after force
-   quit and on first launch with no configured data source. Also receive a link
-   with text options, TTS, the date picker or the share sheet open. Existing custom URL
-   schemes must still navigate normally.
-4. With appearance import off, receive a link with a different font, bold flag,
-   night mode and palettes. Personal appearance must remain unchanged, including
-   local text-option edits after Restore. Repeat with import on: the sender's
-   appearance must display, and Keep must retain it in ordinary prayers and QR
-   links. Test an unavailable font and a family containing spaces.
-5. Import full appearance, hide with Back, change the import preference and
-   receive another content-only link. Restart before Restore: it must restore the
-   first appearance snapshot, including Automatic mode. Repeat with Keep. UI
-   language, network policy, fullscreen gesture, TTS preferences and zoom stay
-   local. Test palette colors on text, rubrics and generated R/V markers.
-6. Follow prayer links/options, use TTS, change font/size/theme while reading,
-   hide with Back and resume. Switching theme must select the matching palette
-   immediately, without requiring a CGI reload. Unsupported Keep must not change
-   personal content settings.
+3. Receive a link while running, while another prayer or Settings is open, after
+   force quit and on first launch with no configured data source (the prayer is
+   shown first, setup after going back). Also receive a link with text options,
+   TTS, the date picker or the share sheet open. Existing custom URL schemes must
+   still navigate normally.
+4. Back from the shared reader: the Shared prayer row is first in its own group;
+   visit Settings and reopen it. Receive a second, different link: only one row.
+   The row disappears 30 minutes after leaving the reader (also with the phone
+   locked) but not while the reader is shown.
+5. Adopt settings: defaults follow the Settings toggle; Apply to all prayers asks
+   for confirmation. Content for all prayers changes the main screen calendar,
+   appearance for all prayers changes ordinary prayers. Reopen the dialog and
+   choose Only for the shared prayer / Don't adopt: the previous language,
+   calendar, options, font, size and theme (including Automatic) return.
+   Appearance only for the shared prayer must not leak into ordinary prayers.
+6. With Never or Wi-Fi only on cellular, the offline notice appears and scrolls
+   away; X hides it; Download online text loads from the server. The QR code of
+   the shared reader equals the received link after changing font or theme.
 7. Rapidly receive two different links while a local/remote load is pending;
    only the last shared request may update the reader.

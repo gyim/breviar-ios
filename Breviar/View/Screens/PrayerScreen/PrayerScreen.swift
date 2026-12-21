@@ -28,25 +28,72 @@ struct SafariView: UIViewControllerRepresentable {
     }
 }
 
+/// The prayer to read and the actions of its reader, so that the screens below do not depend on
+/// which model provides it.
+struct PrayerSource {
+    var prayer: Prayer
+    var text: LoadingState<String>
+    var ttsText: LoadingState<String>
+    var ttsLanguage: String
+    var textOptions: TextOptions
+    /// HTML shown above the text.
+    var notice: String? = nil
+    /// Web page opened from the text.
+    var externalLink: Binding<IdentifiableURL?>
+    var onAppear: () -> Void
+    var onDisappear: () -> Void
+    var reload: () -> Void
+    var loadTTS: () -> Void
+    var unloadTTS: () -> Void
+    var handleLink: (URL) -> Void
+    var linkToShare: () -> URL?
+}
+
+/// A prayer of the selected day.
+struct DayPrayerScreen: View {
+    @EnvironmentObject var model: BreviarModel
+    var prayer: Prayer
+
+    var body: some View {
+        PrayerScreen(source: PrayerSource(
+            prayer: prayer,
+            text: model.prayerText,
+            ttsText: model.ttsPrayerText,
+            ttsLanguage: model.dataSourceOptions?.language.locale.identifier ?? "en-US",
+            textOptions: model.textOptions,
+            externalLink: $model.externalLink,
+            onAppear: { model.loadPrayer(prayer) },
+            onDisappear: { model.unloadPrayer() },
+            reload: { model.loadPrayer(prayer) },
+            loadTTS: { model.loadTTSPrayer(prayer) },
+            unloadTTS: { model.unloadTTSPrayer() },
+            handleLink: { model.handlePrayerLink(prayer: prayer, url: $0) },
+            linkToShare: { model.linkToShare() }
+        ))
+    }
+}
+
 struct PrayerScreen: View {
     @EnvironmentObject var model: BreviarModel
+    @EnvironmentObject var sharing: SharedPrayerModel
     @Environment(\.presentationMode) var presentationMode
     @State var textOptionsShown = false
     @State var playbackSheetShown = false
-    var prayer: Prayer
-    @Binding var prayerText: LoadingState<String>
-    @Binding var textOptions: TextOptions
+    var source: PrayerSource
+    /// The toolbar of the shared prayer also offers its settings.
+    var shared = false
     @State var navbarHidden = false
     @State private var needsReload = false
-    var shared = false
     @State private var sharingLink: IdentifiableURL? = nil
+    @State private var settingsSheetShown = false
+    @State private var acceptedSettings: SharedSettingsChoice? = nil
     @StateObject private var autoLockManager = AutoLockManager()
     
     var body: some View {
-        InlinePopoverPresenter( popover: { TextOptionsView(textOptions: textOptions, prayer: prayer).environmentObject(model) }, isPresented: $textOptionsShown) {
-            LoadingView(value: prayerText, loadedBody: { text in
+        InlinePopoverPresenter( popover: { TextOptionsView(textOptions: source.textOptions, prayer: source.prayer).environmentObject(model) }, isPresented: $textOptionsShown) {
+            LoadingView(value: source.text, loadedBody: { text in
                 NavigationBarToggler(navigationBarHidden: $navbarHidden) {
-                    PrayerView(text: text, textOptions: textOptions, needsReload: $needsReload)
+                    PrayerView(text: text, textOptions: source.textOptions, needsReload: $needsReload, notice: source.notice)
                         .onTapEvent() {
                             if model.prayerScreenSettings.fullscreenMode == .singleTap {
                                 withAnimation {
@@ -61,41 +108,61 @@ struct PrayerScreen: View {
                                 }
                             }
                         }
-                        .onLinkEvent() { url in
-                            if shared { model.handleSharedPrayerLink(url) }
-                            else { model.handlePrayerLink(prayer: prayer, url: url) }
-                        }
+                        .onLinkEvent(source.handleLink)
                         .ignoresSafeArea()
                 }.ignoresSafeArea()
             }).ignoresSafeArea()
         }
         .ignoresSafeArea()
-        .navigationTitle(prayer.name)
+        .navigationTitle(source.prayer.name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarHidden(navbarHidden)
         .statusBar(hidden: navbarHidden)
         .toolbar(content: {
             HStack {
                 Button(action: {
-                    if case .loaded(let html) = prayerText, let url = model.linkToShare(in: html) {
+                    if let url = source.linkToShare() {
                         sharingLink = IdentifiableURL(url: url)
-                    } else { model.sharingError = S.sharePrayerUnavailable.S }
+                    } else { sharing.error = S.sharePrayerUnavailable.S }
                 }, label: { Label(S.sharePrayer.S, systemImage: "qrcode") })
-                Button(action: {
-                    playbackSheetShown = true
-                }, label: {Label("", systemImage:"play.fill")})
+                if !shared {
+                    Button(action: {
+                        playbackSheetShown = true
+                    }, label: {Label("", systemImage:"play.fill")})
+                }
                 
                 Button(action: {
                     textOptionsShown = true
                 }, label: {Label("", systemImage:"textformat.size")})
+
+                if shared {
+                    Menu {
+                        Button(action: { settingsSheetShown = true }, label: {
+                            Label(S.adoptSettings.S, systemImage: "square.and.arrow.down.on.square")
+                        })
+                        Button(action: { playbackSheetShown = true }, label: {
+                            Label(S.playback.S, systemImage: "play.fill")
+                        })
+                    } label: { Label(S.sharedPrayer.S, systemImage: "ellipsis.circle") }
+                }
             }
         })
         .sheet(isPresented: $playbackSheetShown, content: {
-            PlaybackScreen(playbackSheetShown: $playbackSheetShown, prayer: prayer, shared: shared)
-                .environmentObject(model)
+            PlaybackScreen(playbackSheetShown: $playbackSheetShown, source: source)
         })
         .sheet(item: $sharingLink) { link in PrayerShareSheet(url: link.url) }
-        .sheet(item: shared ? $model.sharedExternalLink : $model.externalLink, content: { link in
+        .sheet(isPresented: $settingsSheetShown, onDismiss: {
+            // Applied after the sheet is gone, so that an error alert can be presented.
+            if let choice = acceptedSettings {
+                acceptedSettings = nil
+                sharing.applyChoices(content: choice.content, appearance: choice.appearance)
+            }
+        }) {
+            SharedSettingsSheet(current: SharedSettingsChoice(content: sharing.contentScope, appearance: sharing.appearanceScope),
+                                contentIsResolved: sharing.resolvedLink != nil,
+                                accepted: $acceptedSettings)
+        }
+        .sheet(item: source.externalLink, content: { link in
             SafariView(url: link.url)
                 .ignoresSafeArea()
         })
@@ -115,26 +182,23 @@ struct PrayerScreen: View {
             }
         }
         .onAppear() {
-            if shared {
-                if case .idle = prayerText { model.loadSharedPrayer() }
-            } else { model.loadPrayer(prayer) }
+            source.onAppear()
             autoLockManager.disableAutoLock()
         }
         .onDisappear() {
-            // Keep the covered reader and its scroll position while the shared page is open.
-            if !shared && model.presentedSheet != .sharedPrayer { model.unloadPrayer() }
+            source.onDisappear()
             autoLockManager.enableAutoLock()
         }
         .onChange(of: needsReload) { needsReload in
             if needsReload {
                 print("PrayerScreen: Reloading prayer due to WebView state loss")
-                if shared { model.loadSharedPrayer() } else { model.loadPrayer(prayer) }
+                source.reload()
                 self.needsReload = false
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             // Check if prayer text needs to be reloaded
-            if case .loaded = prayerText {
+            if case .loaded = source.text {
                 print("PrayerScreen: App entering foreground, checking WebView state")
                 // The WebView will detect if it needs reload
             }
@@ -142,14 +206,14 @@ struct PrayerScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: SharedPrayerSession.willOpen)) { _ in
             playbackSheetShown = false
             textOptionsShown = false
+            settingsSheetShown = false
             sharingLink = nil
-            model.externalLink = nil
-            model.sharedExternalLink = nil
+            source.externalLink.wrappedValue = nil
         }
         .onReceive(model.$pendingNavigation) { pending in
             if !shared, let pending = pending, case .prayer(let targetPrayer) = pending {
                 // If we're navigating to a different prayer, dismiss this screen
-                if targetPrayer.type != prayer.type || targetPrayer.day != prayer.day {
+                if targetPrayer.type != source.prayer.type || targetPrayer.day != source.prayer.day {
                     presentationMode.wrappedValue.dismiss()
                 }
             }
@@ -161,6 +225,8 @@ struct PrayerView : UIViewRepresentable {
     var text: String
     var textOptions: TextOptions
     @Binding var needsReload: Bool
+    /// HTML shown above the text, scrolling with it.
+    var notice: String? = nil
     var tapHandler: (() -> ())?
     var doubleTapHandler: (() -> ())?
     var linkHandler: ((URL) -> ())?
@@ -175,6 +241,7 @@ struct PrayerView : UIViewRepresentable {
         var parent: PrayerView
         var webView = PrayerWebView()
         var prevText: String = ""
+        var prevNotice: String? = nil
         var prevFontName: String = fontNames[0].systemName
         var prevFontSize: Double = 100.0
         var prevIsBold: Bool = false
@@ -223,7 +290,7 @@ struct PrayerView : UIViewRepresentable {
         
         @objc func onTextOptionsChanged(_ notification: Notification) {
             if let textOptions = notification.object as? TextOptions, textOptions === parent.textOptions {
-                setPrayerText(text: prevText, fontName: textOptions.fontName.systemName, fontSize: textOptions.fontSize,
+                setPrayerText(text: prevText, notice: prevNotice, fontName: textOptions.fontName.systemName, fontSize: textOptions.fontSize,
                               isBold: textOptions.isBold, appearanceCSS: ReaderAppearance.css(textOptions.extraParameters))
             }
         }
@@ -271,9 +338,18 @@ struct PrayerView : UIViewRepresentable {
             return String(data: data, encoding: .utf8)!
         }
 
-        func setPrayerText(text: String, fontName: String, fontSize: Double, isBold: Bool, appearanceCSS: String) {
+        func setPrayerText(text: String, notice: String?, fontName: String, fontSize: Double, isBold: Bool, appearanceCSS: String) {
+            if text == prevText && notice != prevNotice && isWebViewReady {
+                let script = notice.map { "document.body.insertAdjacentHTML('afterbegin', \(javaScriptString($0))); setupLinks();" }
+                    ?? "document.getElementById('shared-notice')?.remove();"
+                webView.evaluateJavaScript(script) { _, error in
+                    if let error = error { print("Error updating notice: \(error)") }
+                }
+                prevNotice = notice
+            }
             if text != prevText {
-                let modifiedText = getModifiedText(text: text, fontName: fontName, fontSize: fontSize, isBold: isBold, appearanceCSS: appearanceCSS)
+                prevNotice = notice
+                let modifiedText = getModifiedText(text: text, notice: notice, fontName: fontName, fontSize: fontSize, isBold: isBold, appearanceCSS: appearanceCSS)
                 if prevText == "" || !isWebViewReady {
                     let baseURL = URL(fileURLWithPath: Bundle.main.bundlePath)
                     self.webView.loadHTMLString(modifiedText, baseURL: baseURL)
@@ -310,7 +386,7 @@ struct PrayerView : UIViewRepresentable {
             }
         }
 
-        func getModifiedText(text: String, fontName: String, fontSize: Double, isBold: Bool, appearanceCSS: String) -> String {
+        func getModifiedText(text: String, notice: String?, fontName: String, fontSize: Double, isBold: Bool, appearanceCSS: String) -> String {
             let settings = SharedPrayerLink.rendered(in: text)?.parameters ?? [:]
             let word = UInt64(settings["o2"] ?? "") ?? 0
             let rounded = word & 65536 != 0
@@ -324,6 +400,9 @@ struct PrayerView : UIViewRepresentable {
                     <style type="text/css">
                         @import url("html/breviar-invert-colors.css") screen and (prefers-color-scheme: dark);
                         body { padding: \(topPadding)px 0 \(bottomPadding)px; }
+                        #shared-notice { font: -apple-system-footnote; display: flex; align-items: flex-start; margin: 4px 10px 8px; padding: 8px 10px; border-radius: 8px; background-color: rgba(128, 128, 128, 0.18); }
+                        #shared-notice .notice-text { flex: 1; }
+                        #shared-notice .notice-close { margin: -6px -4px -6px 8px; padding: 4px 6px; font-size: 1.4em; line-height: 1; border-bottom: none; text-decoration: none; color: inherit; opacity: 0.6; }
                     </style>
                     <style id="reader-appearance">\(appearanceCSS)</style>
                     <script type="text/javascript">
@@ -368,7 +447,7 @@ struct PrayerView : UIViewRepresentable {
                         }
                     </script>
                 </head>
-                <body onload="initPrayer()">\(text)</body>
+                <body onload="initPrayer()">\(notice ?? "")\(text)</body>
             """
         }
         
@@ -429,7 +508,7 @@ struct PrayerView : UIViewRepresentable {
     
     func updateUIView(_ uiView: WKWebView, context: Context) {
         context.coordinator.parent = self
-        context.coordinator.setPrayerText(text: text, fontName: textOptions.fontName.systemName, fontSize: textOptions.fontSize,
+        context.coordinator.setPrayerText(text: text, notice: notice, fontName: textOptions.fontName.systemName, fontSize: textOptions.fontSize,
                                           isBold: textOptions.isBold, appearanceCSS: ReaderAppearance.css(textOptions.extraParameters))
     }
 

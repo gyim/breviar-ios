@@ -651,16 +651,14 @@ class PlaybackController: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
 
 struct PlaybackScreen: View {
     @Binding var playbackSheetShown: Bool
-    @EnvironmentObject var model: BreviarModel
-    var prayer: Prayer?
-    var shared = false
+    var source: PrayerSource
     
     @StateObject var playbackController: PlaybackController = PlaybackController()
 
     var body: some View {
         NavigationView {
-            LoadingView(value: shared ? model.sharedTTSPrayerText : model.ttsPrayerText) { htmlBody in
-                PlaybackView(playbackController: playbackController, prayer: prayer)
+            LoadingView(value: source.ttsText) { htmlBody in
+                PlaybackView(playbackController: playbackController, prayer: source.prayer)
                     .navigationBarItems(
                         leading: Button(
                             action: { playbackSheetShown = false },
@@ -668,20 +666,20 @@ struct PlaybackScreen: View {
                         )
                     )
                     .onAppear() {
-                        playbackController.language = shared ? (model.sharedLanguage?.locale.identifier ?? model.sharedPrayerLink?.parameters["j"] ?? "en-US") : (model.dataSourceOptions?.language.locale.identifier ?? "en-US")
-                        playbackController.title = prayer?.name ?? "Prayer Name"
-                        playbackController.subtitle = prayer?.celebration.title ?? "Celebration Title"
+                        playbackController.language = source.ttsLanguage
+                        playbackController.title = source.prayer.name
+                        playbackController.subtitle = source.prayer.celebration.title
                         playbackController.htmlBody = htmlBody
                         playbackController.playbackState = .playing
                     }
             }
         }
         .onAppear() {
-            model.loadTTSPrayer(prayer!, shared: shared)
+            source.loadTTS()
         }
         .onDisappear() {
             playbackController.playbackState = .stopped
-            model.unloadTTSPrayer(shared: shared)
+            source.unloadTTS()
         }
     }
 }
@@ -802,7 +800,7 @@ struct PlaybackSpeedView : View {
 
 struct Playback_Previews: PreviewProvider {
     struct TextOptionsViewContainer: View {
-        @StateObject var textOptions = TextOptions()
+        @StateObject var textOptions = TextOptions.personal()
         
         var body: some View {
             TextOptionsView(textOptions: textOptions)

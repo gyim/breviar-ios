@@ -261,14 +261,14 @@ class PrayerScreenSettings: ObservableObject {
 
 // MARK: - Text options
 
+/// How the prayer text is displayed. The creator decides where changes are saved.
 class TextOptions: ObservableObject {
     static let notificationName = NSNotification.Name.init(rawValue: "BreviarTextOptionsChanged")
+    /// Receives `snapshot` after each change.
+    private var save: (([String: Any]) -> Void)?
     
     @Published var fontName = fontNames[0] {
-        didSet {
-            UserDefaults.standard.setValue(fontName.systemName, forKey: "textOptions.fontName")
-            notifyChanged()
-        }
+        didSet { changed() }
     }
     
     @Published var fontSize = 100.0 {
@@ -276,37 +276,26 @@ class TextOptions: ObservableObject {
             // A native slider edit supersedes a size received in a QR link.
             extraParameters.removeValue(forKey: "ff")
             extraParameters.removeValue(forKey: "s")
-            UserDefaults.standard.setValue(fontSize, forKey: "textOptions.fontSize")
-            notifyChanged()
+            changed()
         }
     }
     
+    /// Applied to the window by `WindowColorScheme` while these options are on screen.
     @Published var colorScheme = ColorScheme.automatic {
-        // SwiftUI workaround: there is no reliable way to set color scheme to .unspecified, so we use UIKit instead
-        didSet {
-            let window = UIApplication.shared.windows.first
-            window?.overrideUserInterfaceStyle = colorScheme.uikitColorScheme
-            UserDefaults.standard.setValue(colorScheme.rawValue, forKey: "colorScheme")
-            notifyChanged()
-        }
+        didSet { changed() }
     }
     
     @Published var isBold = false {
-        didSet {
-            UserDefaults.standard.setValue(isBold, forKey: "textOptions.isBold")
-            notifyChanged()
-        }
+        didSet { changed() }
     }
     
-    // Palettes and spacing have no native controls yet, but must survive Keep and later sharing.
+    // Palettes and spacing have no native controls yet, but must survive adoption and later sharing.
     @Published var extraParameters: [String: String] = [:] {
-        didSet {
-            UserDefaults.standard.set(extraParameters, forKey: ReaderAppearance.storageKey)
-            notifyChanged()
-        }
+        didSet { changed() }
     }
 
-    private func notifyChanged() {
+    private func changed() {
+        save?(snapshot)
         NotificationCenter.default.post(name: TextOptions.notificationName, object: self)
     }
 
@@ -314,8 +303,8 @@ class TextOptions: ObservableObject {
         switch colorScheme {
         case .light: return false
         case .dark: return true
-        case .automatic: return (UIApplication.shared.windows.first?.traitCollection.userInterfaceStyle
-                ?? UITraitCollection.current.userInterfaceStyle) == .dark
+        // The screen follows the system, the window may still have the scheme shown before.
+        case .automatic: return UIScreen.main.traitCollection.userInterfaceStyle == .dark
         }
     }
 
@@ -324,7 +313,13 @@ class TextOptions: ObservableObject {
                                  scale: fontSize, bold: isBold, dark: isDark)
     }
 
-    func applyAppearance(from source: [String: String], resolved: [String: String]) {
+    /// Takes over the appearance of a received link. What the link does not specify is kept.
+    /// `settings` are the recipient's renderer settings, which complete partial options.
+    func adopt(_ link: SharedPrayerLink, settings: [String: String]) {
+        let received = link.resolvingFont { FontName.resolve($0)?.systemName }
+        let source = received.parameters
+        let resolved = received.resolving(local: rendererOptions(settings), appearance: true).parameters
+
         var extra = extraParameters.merging(source.filter { SharedPrayerLink.appearanceKeys.contains($0.key) }) { _, new in new }
         if let family = source["f"], let font = FontName.resolve(family) { fontName = font }
         if source["ff"] != nil || source["s"] != nil {
@@ -339,25 +334,49 @@ class TextOptions: ObservableObject {
         extraParameters = extra
     }
 
-    init() {
+    /// The values of `ReaderAppearance.preferenceKeys`.
+    var snapshot: [String: Any] {
+        [
+            "textOptions.fontName": fontName.systemName, "textOptions.fontSize": fontSize,
+            "textOptions.isBold": isBold, "colorScheme": colorScheme.rawValue, ReaderAppearance.storageKey: extraParameters
+        ]
+    }
+
+    /// The options of ordinary prayers, kept in the user defaults.
+    static func personal() -> TextOptions {
         let userDefaults = UserDefaults.standard
-        extraParameters = userDefaults.dictionary(forKey: ReaderAppearance.storageKey) as? [String: String] ?? [:]
-        
-        if let fontSystemName = userDefaults.string(forKey: "textOptions.fontName") {
+        var values = ReaderAppearance.preferenceKeys.reduce(into: [String: Any]()) { $0[$1] = userDefaults.object(forKey: $1) }
+        // Launch arguments (used for the App Store screenshots) are strings, which only these accessors convert.
+        values["textOptions.fontSize"] = userDefaults.double(forKey: "textOptions.fontSize")
+        values["textOptions.isBold"] = userDefaults.bool(forKey: "textOptions.isBold")
+        return TextOptions(values: values, save: savePersonal)
+    }
+
+    static func savePersonal(_ values: [String: Any]) {
+        for (key, value) in values { UserDefaults.standard.set(value, forKey: key) }
+    }
+
+    init(values: [String: Any], save: @escaping ([String: Any]) -> Void) {
+        if let fontSystemName = values["textOptions.fontName"] as? String {
             self.fontName = FontName.resolve(fontSystemName) ?? fontNames[0]
         }
         
-        let fontSize = userDefaults.double(forKey: "textOptions.fontSize")
+        let fontSize = (values["textOptions.fontSize"] as? NSNumber)?.doubleValue ?? 0
         if fontSize > 0 {
             self.fontSize = fontSize
         }
         
-        self.isBold = userDefaults.bool(forKey: "textOptions.isBold")
+        self.isBold = (values["textOptions.isBold"] as? NSNumber)?.boolValue ?? false
         
-        if let colorSchemeName = userDefaults.string(forKey: "colorScheme"),
+        if let colorSchemeName = values["colorScheme"] as? String,
            let colorScheme = ColorScheme(rawValue: colorSchemeName) {
             self.colorScheme = colorScheme
         }
+
+        // Observers of published properties also run here: setting the font size would drop a received
+        // size, and nothing must be saved before all values are read.
+        self.extraParameters = values[ReaderAppearance.storageKey] as? [String: String] ?? [:]
+        self.save = save
     }
 }
 

@@ -9,6 +9,7 @@ import SwiftUI
 
 struct MainScreen: View {
     @EnvironmentObject var model: BreviarModel
+    @EnvironmentObject var sharing: SharedPrayerModel
     @State var datePickerShown = false
     @State var activePrayerType: PrayerType? = nil
     
@@ -95,11 +96,20 @@ struct MainScreen: View {
                         ScreenshotMode.signalReadyAfterAnimation()
                     }
                 }
+                // Outside the day's list, so that reloading the day does not pop the shared prayer.
+                .background(
+                    NavigationLink(
+                        destination: SharedPrayerScreen(),
+                        isActive: $sharing.isActive,
+                        label: { EmptyView() })
+                    .hidden()
+                )
         }
-        .safeAreaInset(edge: .bottom) { SharedPrayerControls().environmentObject(model) }
         .navigationViewStyle(StackNavigationViewStyle())
+        .modifier(WindowColorScheme(textOptions: sharing.isActive ? sharing.readerTextOptions : model.textOptions))
         .onReceive(NotificationCenter.default.publisher(for: SharedPrayerSession.willOpen)) { _ in
             datePickerShown = false
+            activePrayerType = nil
         }
         .onReceive(model.$navigationTrigger) { trigger in
             if case .prayer(let targetPrayer) = trigger {
@@ -167,8 +177,10 @@ struct TodayButton: View {
 
 struct MainScreenContent: View {
     @EnvironmentObject var model: BreviarModel
+    @EnvironmentObject var sharing: SharedPrayerModel
     @Binding var activePrayerType: PrayerType?
     @State private var settingsActive = false
+    @State private var aboutActive = false
     
     var body: some View {
         LoadingView(value: model.dayState) { day in
@@ -184,9 +196,20 @@ struct MainScreenContent: View {
                     }
                 }
 
-                Section(header: Text(S.prayers.S)) {
-                    ForEach(model.getPrayersForSelectedCelebration()) { prayer in
-                        PrayerLink(prayer: prayer, activePrayerType: $activePrayerType)
+                if sharing.isAvailable {
+                    Section(header: Text(S.prayers.S)) {
+                        SharedPrayerRow()
+                    }
+                    Section {
+                        ForEach(model.getPrayersForSelectedCelebration()) { prayer in
+                            PrayerLink(prayer: prayer, activePrayerType: $activePrayerType)
+                        }
+                    }
+                } else {
+                    Section(header: Text(S.prayers.S)) {
+                        ForEach(model.getPrayersForSelectedCelebration()) { prayer in
+                            PrayerLink(prayer: prayer, activePrayerType: $activePrayerType)
+                        }
                     }
                 }
                 
@@ -194,7 +217,7 @@ struct MainScreenContent: View {
                     header: Text(S.settings.S),
                     footer: HStack{
                         Spacer()
-                        NavigationLink(S.aboutBreviary.S, destination: AboutScreen())
+                        NavigationLink(S.aboutBreviary.S, destination: AboutScreen(), isActive: $aboutActive)
                             .multilineTextAlignment(.center)
                         Spacer()
                     }
@@ -213,6 +236,29 @@ struct MainScreenContent: View {
         .onAppear {
             // NOTE: due to a SwiftUI bug, this might be triggered even if we are on a different screen
             model.checkForLiturgicalDataReload()
+            sharing.checkExpiry()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SharedPrayerSession.willOpen)) { _ in
+            settingsActive = false
+            aboutActive = false
+        }
+    }
+}
+
+/// Opens the most recently received shared prayer. Looks like the navigation rows around it.
+struct SharedPrayerRow: View {
+    @EnvironmentObject var sharing: SharedPrayerModel
+
+    var body: some View {
+        Button(action: { sharing.isActive = true }) {
+            HStack {
+                Label(title: { Text(S.sharedPrayer.S).foregroundColor(.primary) },
+                      icon: { Image(systemName: "qrcode").foregroundColor(.accentColor) })
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(Color(UIColor.tertiaryLabel))
+            }
         }
     }
 }
@@ -296,7 +342,7 @@ struct PrayerLink: View {
     
     var body: some View {
         NavigationLink(
-            destination: PrayerScreen(prayer: prayer, prayerText: $model.prayerText, textOptions: $model.textOptions),
+            destination: DayPrayerScreen(prayer: prayer),
             isActive: Binding(
                 get: { activePrayerType == prayer.type },
                 set: { newValue in
@@ -313,6 +359,7 @@ struct PrayerLink: View {
 
 struct MainScreen_Previews: PreviewProvider {
     static var previews: some View {
-        MainScreen().environmentObject(BreviarModel.testModel())
+        let model = BreviarModel.testModel()
+        MainScreen().environmentObject(model).environmentObject(model.sharing)
     }
 }
