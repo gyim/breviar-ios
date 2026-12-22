@@ -253,18 +253,18 @@ struct MainScreenContent: View {
 /// exactly 0, it uses the full height of the bar instead. While returning, this expands and
 /// collapses the large title in an endless layout loop. With the large title turned off, the full
 /// height equals the collapsed height, so there is nothing to alternate between. This view turns
-/// it off while the screen is hidden, and only if it is already collapsed, so the look is the same.
+/// it off only if the list reaches that offset while returning, because restoring it is visible as
+/// a slight flicker.
 struct LargeTitleLoopGuard: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> GuardController { GuardController() }
     func updateUIViewController(_ controller: GuardController, context: Context) {}
 
     final class GuardController: UIViewController {
-        /// Not larger than the height of the collapsed navigation bar on any iOS version.
-        private static let collapsedBarHeight: CGFloat = 44
-
         private weak var modifiedItem: UINavigationItem?
         private var originalMode = UINavigationItem.LargeTitleDisplayMode.automatic
-        private var isTitleCollapsed = false
+        private var offsetObservation: NSKeyValueObservation?
+        private var topInset: CGFloat = 0
+        private var pixel: CGFloat = 1
 
         override func loadView() {
             view = UIView()
@@ -273,33 +273,53 @@ struct LargeTitleLoopGuard: UIViewControllerRepresentable {
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            guard let scrollView = findScrollView(), let window = view.window else { return }
-            isTitleCollapsed = scrollView.contentOffset.y > -(window.safeAreaInsets.top + Self.collapsedBarHeight)
+            guard let window = view.window else { return }
+            topInset = window.safeAreaInsets.top
+            pixel = 1 / window.screen.scale
         }
 
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
-            guard isTitleCollapsed, modifiedItem == nil, let item = screenController?.navigationItem else { return }
-            originalMode = item.largeTitleDisplayMode
-            item.largeTitleDisplayMode = .never
-            modifiedItem = item
+            observeOffset()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            observeOffset()
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
+            offsetObservation = nil
             guard let item = modifiedItem else { return }
             modifiedItem = nil
-            leaveCriticalOffset()
+            if let scrollView = findScrollView(), isCritical(scrollView.contentOffset) {
+                scrollView.contentOffset.y -= pixel
+            }
             item.largeTitleDisplayMode = originalMode
         }
 
-        /// Moves the list by one pixel if it rests where the space for the navigation bar is 0.
-        private func leaveCriticalOffset() {
-            guard let scrollView = findScrollView(), let window = view.window else { return }
-            let pixel = 1 / window.screen.scale
-            if abs(scrollView.contentOffset.y + window.safeAreaInsets.top) < pixel / 2 {
-                scrollView.contentOffset.y -= pixel
+        /// The offset can also change while returning, because the height of the list changes.
+        private func observeOffset() {
+            guard topInset > 0, let scrollView = findScrollView() else { return }
+            offsetObservation = scrollView.observe(\.contentOffset, options: .initial) { [weak self] scrollView, _ in
+                self?.turnOffLargeTitleIfNeeded(scrollView)
             }
+        }
+
+        private func turnOffLargeTitleIfNeeded(_ scrollView: UIScrollView) {
+            guard isCritical(scrollView.contentOffset), let item = screenController?.navigationItem,
+                  item.largeTitleDisplayMode != .never else { return }
+            if modifiedItem == nil {
+                modifiedItem = item
+                originalMode = item.largeTitleDisplayMode
+            }
+            item.largeTitleDisplayMode = .never
+        }
+
+        /// Whether the space for the navigation bar is 0 at this offset.
+        private func isCritical(_ offset: CGPoint) -> Bool {
+            abs(offset.y + topInset) < pixel / 2
         }
 
         /// The direct child of the navigation controller that contains this view.
