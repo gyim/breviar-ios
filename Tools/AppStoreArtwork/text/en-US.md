@@ -61,8 +61,8 @@ breviár,breviář,zsolozsma,tíðabænabók,breviarium,slovak,czech,hungarian,i
 
 ## What's New (4000)
 
-• Share prayers with a QR code or a link: the recipient opens the same prayer with the same date, calendar and settings, in the app on iPhone or Android, or in a web browser
-• Shared prayers open with temporary settings: restore your own settings or keep the shared ones from the menu. To take over the sender's appearance as well, turn on Settings › Prayer screen settings › Apply appearance from shared prayers
+• Share and receive prayer links via QR code
 • Text-to-speech: the forward and back buttons work again on iOS 27.2 and later, and speed changes take effect right away
 • Headings and psalm subtitles follow the chosen text size again on iOS 27.3
+• Fixed a rare freeze when returning to the main screen
 • Corrections of the liturgical texts

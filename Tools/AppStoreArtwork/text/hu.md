@@ -58,8 +58,8 @@ breviárium,zsolozsmáskönyv,imádság,katolikus,zsoltárok,reggeli,dicséret,v
 
 ## Újdonságok (4000)
 
-• Imák megosztása QR-kóddal vagy hivatkozással: a címzett ugyanazt az imát nyitja meg ugyanazzal a dátummal, naptárral és beállításokkal, az alkalmazásban iPhone-on vagy Androidon, illetve böngészőben
-• A megosztott imák ideiglenes beállításokkal nyílnak meg: a menüben visszaállíthatja saját beállításait, vagy megtarthatja a megosztottakat. Ha a küldő megjelenését is át szeretné venni, kapcsolja be a Beállítások › Ima képernyő beállításai › A megosztott imák megjelenésének átvétele lehetőséget
+• Imák hivatkozásának megosztása és fogadása QR-kóddal
 • Szöveg felolvasása: az előre- és visszaléptető gombok iOS 27.2-től ismét működnek, a sebesség módosítása pedig azonnal érvénybe lép
 • iOS 27.3-on a címek és a zsoltárok alcímei ismét a beállított betűméretben jelennek meg
+• Javítottunk egy ritka hibát, amely miatt az alkalmazás a főképernyőre visszatérve lefagyhatott
 • Javítások a liturgikus szövegekben
