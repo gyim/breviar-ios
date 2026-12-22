@@ -182,6 +182,7 @@ struct MainScreenContent: View {
     @Binding var activePrayerType: PrayerType?
     @State private var settingsActive = false
     @State private var aboutActive = false
+    @State private var qrLink: IdentifiableURL? = nil
     
     var body: some View {
         LoadingView(value: model.dayState) { day in
@@ -199,17 +200,17 @@ struct MainScreenContent: View {
 
                 if sharing.isAvailable {
                     Section(header: Text(S.prayers.S)) {
-                        SharedPrayerRow()
+                        SharedPrayerRow(qrLink: $qrLink)
                     }
                     Section {
                         ForEach(model.getPrayersForSelectedCelebration()) { prayer in
-                            PrayerLink(prayer: prayer, activePrayerType: $activePrayerType)
+                            PrayerLink(prayer: prayer, activePrayerType: $activePrayerType, qrLink: $qrLink)
                         }
                     }
                 } else {
                     Section(header: Text(S.prayers.S)) {
                         ForEach(model.getPrayersForSelectedCelebration()) { prayer in
-                            PrayerLink(prayer: prayer, activePrayerType: $activePrayerType)
+                            PrayerLink(prayer: prayer, activePrayerType: $activePrayerType, qrLink: $qrLink)
                         }
                     }
                 }
@@ -228,6 +229,7 @@ struct MainScreenContent: View {
             }
         }
         .id(model.day.id)
+        .sheet(item: $qrLink) { link in PrayerShareSheet(url: link.url) }
         .onScreenshotAction { action in
             if case .settings = action {
                 settingsActive = true
@@ -242,6 +244,7 @@ struct MainScreenContent: View {
         .onReceive(NotificationCenter.default.publisher(for: SharedPrayerSession.willOpen)) { _ in
             settingsActive = false
             aboutActive = false
+            qrLink = nil
         }
     }
 }
@@ -349,6 +352,7 @@ struct LargeTitleLoopGuard: UIViewControllerRepresentable {
 /// Opens the most recently received shared prayer. Looks like the navigation rows around it.
 struct SharedPrayerRow: View {
     @EnvironmentObject var sharing: SharedPrayerModel
+    @Binding var qrLink: IdentifiableURL?
 
     var body: some View {
         Button(action: { sharing.isActive = true }) {
@@ -361,6 +365,7 @@ struct SharedPrayerRow: View {
                     .foregroundColor(Color(UIColor.tertiaryLabel))
             }
         }
+        .modifier(PrayerRowMenu(qrLink: $qrLink, link: { $0(sharing.receivedURL) }, delete: { sharing.delete() }))
     }
 }
 
@@ -429,6 +434,7 @@ struct PrayerLink: View {
     @EnvironmentObject var model: BreviarModel
     var prayer: Prayer
     @Binding var activePrayerType: PrayerType?
+    @Binding var qrLink: IdentifiableURL?
     
     let prayerIcons: [PrayerType: String] = [
         .invitatory: "sparkles",
@@ -455,6 +461,7 @@ struct PrayerLink: View {
                 }
             ),
             label: { Label(prayer.name, systemImage: prayerIcons[prayer.type]!) })
+            .modifier(PrayerRowMenu(qrLink: $qrLink, link: { model.linkToShare(prayer, handler: $0) }))
     }
 }
 

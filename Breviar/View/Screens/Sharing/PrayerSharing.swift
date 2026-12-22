@@ -136,20 +136,88 @@ private struct NativePrayerShareButton: UIViewRepresentable {
     final class Coordinator: NSObject {
         var url: URL
         init(url: URL) { self.url = url; super.init() }
-        @objc func share(_ button: UIButton) {
-            var responder: UIResponder? = button
-            while let current = responder {
-                if let controller = current as? UIViewController {
-                    let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-                    activity.popoverPresentationController?.sourceView = button
-                    activity.popoverPresentationController?.sourceRect = button.bounds
-                    controller.present(activity, animated: true)
-                    return
-                }
-                responder = current.next
+        @objc func share(_ button: UIButton) { button.presentShareSheet(url: url) }
+    }
+}
+
+private extension UIView {
+    /// Presents the system share sheet, anchored to this view on iPad.
+    @discardableResult
+    func presentShareSheet(url: URL) -> UIActivityViewController? {
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let controller = current as? UIViewController {
+                let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                activity.popoverPresentationController?.sourceView = self
+                activity.popoverPresentationController?.sourceRect = bounds
+                controller.present(activity, animated: true)
+                return activity
             }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+/// The long-press menu of a prayer on the main screen.
+struct PrayerRowMenu: ViewModifier {
+    @EnvironmentObject var sharing: SharedPrayerModel
+    /// The link shown as a QR code by the presenter.
+    @Binding var qrLink: IdentifiableURL?
+    /// Provides the link to share, or nil if the prayer cannot be shared.
+    let link: (@escaping (URL?) -> Void) -> Void
+    var delete: (() -> Void)? = nil
+    @State private var anchor = ShareAnchor()
+
+    func body(content: Content) -> some View {
+        content
+            .background(ShareAnchorView(anchor: anchor))
+            .contextMenu {
+                Button(action: { withLink { anchor.share($0) } }) {
+                    Label(S.sharePrayer.S, systemImage: "square.and.arrow.up")
+                }
+                Button(action: { withLink { qrLink = IdentifiableURL(url: $0) } }) {
+                    Label(S.qrCode.S, systemImage: "qrcode")
+                }
+                if let delete = delete {
+                    Button(role: .destructive, action: delete) {
+                        Label(S.deleteSharedPrayer.S, systemImage: "trash")
+                    }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: SharedPrayerSession.willOpen)) { _ in
+                anchor.dismiss()
+            }
+    }
+
+    private func withLink(_ action: @escaping (URL) -> Void) {
+        link { url in
+            if let url = url { action(url) } else { sharing.error = S.sharePrayerUnavailable.S }
         }
     }
+}
+
+/// The view that anchors the system share sheet of a row.
+private final class ShareAnchor {
+    weak var view: UIView?
+    private weak var activity: UIActivityViewController?
+
+    func share(_ url: URL) { activity = view?.presentShareSheet(url: url) }
+
+    func dismiss() { activity?.dismiss(animated: true) }
+}
+
+private struct ShareAnchorView: UIViewRepresentable {
+    let anchor: ShareAnchor
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        anchor.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { anchor.view = view }
 }
 
 /// The choices of "Adopt settings" for the shared prayer. Applied by the presenter once the sheet is gone.

@@ -330,7 +330,25 @@ class BreviarModel : NSObject, ObservableObject {
 
     /// The public link of the loaded prayer, with the appearance it is displayed with.
     func linkToShare() -> URL? {
-        guard case .loaded(let html) = prayerText, let rendered = SharedPrayerLink.rendered(in: html) else { return nil }
+        guard case .loaded(let html) = prayerText else { return nil }
+        return linkToShare(html: html)
+    }
+
+    /// The public link of a prayer that is not open. The CGI built into the app resolves it, so
+    /// that it is available immediately, also without a network connection.
+    func linkToShare(_ prayer: Prayer, handler: @escaping (URL?) -> Void) {
+        guard let (day, celebration) = getCurrentCelebration() else {
+            handler(nil)
+            return
+        }
+        dataSource.getPrayerText(day: day, celebration: celebration, prayerType: prayer.type,
+            opts: textOptions.rendererOptions(dataSource.readerSettings()), policy: .forceLocal) { text, _ in
+            handler(text.flatMap { self.linkToShare(html: $0) })
+        }
+    }
+
+    private func linkToShare(html: String) -> URL? {
+        guard let rendered = SharedPrayerLink.rendered(in: html) else { return nil }
         let displayed = SharedPrayerLink(validated: textOptions.rendererOptions(rendered.parameters))
         return SharedPrayerLink(url: displayed.url, appearance: true)?.sharingURL
     }

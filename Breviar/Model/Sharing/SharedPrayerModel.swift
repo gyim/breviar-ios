@@ -198,14 +198,20 @@ final class SharedPrayerModel: NSObject, ObservableObject {
     @objc func checkExpiry() {
         guard isAvailable, !isShown else { return }
         if session.isExpired(now: Date()) {
-            expire()
+            remove()
         } else {
             scheduleExpiry()
         }
     }
 
+    /// Removes the shared prayer from the main screen before it expires.
+    func delete() {
+        guard isAvailable, !isShown else { return }
+        remove()
+    }
+
     /// Choices that apply to all prayers stay; nothing else was written to the personal settings.
-    private func expire() {
+    private func remove() {
         expiryTimer?.invalidate()
         expiryTimer = nil
         session.finish()
