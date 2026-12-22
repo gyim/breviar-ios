@@ -44,6 +44,7 @@ struct MainScreen: View {
         let today = Day(fromDate: Date())
         NavigationView{
             MainScreenContent(activePrayerType: $activePrayerType)
+                .background(LargeTitleLoopGuard())
                 .navigationTitle(getTitle(day: model.day))
                 .navigationBarItems(
                     leading: Button(
@@ -241,6 +242,86 @@ struct MainScreenContent: View {
         .onReceive(NotificationCenter.default.publisher(for: SharedPrayerSession.willOpen)) { _ in
             settingsActive = false
             aboutActive = false
+        }
+    }
+}
+
+/// Works around a UIKit bug that freezes the app when returning to a screen with a collapsed
+/// large title.
+///
+/// UIKit computes the space for the navigation bar from the scroll offset, and if the result is
+/// exactly 0, it uses the full height of the bar instead. While returning, this expands and
+/// collapses the large title in an endless layout loop. With the large title turned off, the full
+/// height equals the collapsed height, so there is nothing to alternate between. This view turns
+/// it off while the screen is hidden, and only if it is already collapsed, so the look is the same.
+struct LargeTitleLoopGuard: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> GuardController { GuardController() }
+    func updateUIViewController(_ controller: GuardController, context: Context) {}
+
+    final class GuardController: UIViewController {
+        /// Not larger than the height of the collapsed navigation bar on any iOS version.
+        private static let collapsedBarHeight: CGFloat = 44
+
+        private weak var modifiedItem: UINavigationItem?
+        private var originalMode = UINavigationItem.LargeTitleDisplayMode.automatic
+        private var isTitleCollapsed = false
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard let scrollView = findScrollView(), let window = view.window else { return }
+            isTitleCollapsed = scrollView.contentOffset.y > -(window.safeAreaInsets.top + Self.collapsedBarHeight)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            guard isTitleCollapsed, modifiedItem == nil, let item = screenController?.navigationItem else { return }
+            originalMode = item.largeTitleDisplayMode
+            item.largeTitleDisplayMode = .never
+            modifiedItem = item
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let item = modifiedItem else { return }
+            modifiedItem = nil
+            leaveCriticalOffset()
+            item.largeTitleDisplayMode = originalMode
+        }
+
+        /// Moves the list by one pixel if it rests where the space for the navigation bar is 0.
+        private func leaveCriticalOffset() {
+            guard let scrollView = findScrollView(), let window = view.window else { return }
+            let pixel = 1 / window.screen.scale
+            if abs(scrollView.contentOffset.y + window.safeAreaInsets.top) < pixel / 2 {
+                scrollView.contentOffset.y -= pixel
+            }
+        }
+
+        /// The direct child of the navigation controller that contains this view.
+        private var screenController: UIViewController? {
+            var controller: UIViewController = self
+            while let parent = controller.parent {
+                if parent is UINavigationController { return controller }
+                controller = parent
+            }
+            return nil
+        }
+
+        private func findScrollView() -> UIScrollView? {
+            screenController.flatMap { Self.firstScrollView(in: $0.view) }
+        }
+
+        private static func firstScrollView(in view: UIView) -> UIScrollView? {
+            if let scrollView = view as? UIScrollView { return scrollView }
+            for subview in view.subviews {
+                if let scrollView = firstScrollView(in: subview) { return scrollView }
+            }
+            return nil
         }
     }
 }
